@@ -318,9 +318,35 @@
       "cameraId": "camera-aerial",
       "tags": ["机位"],
       "layerId": null
+    },
+    "obj-light-sun": {
+      "id": "obj-light-sun",
+      "name": "太阳",
+      "kind": "light",
+      "parentId": null,
+      "children": [],
+      "transform": { "position": [120, 180, 90], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "lightId": "light-sun",
+      "tags": ["灯光"],
+      "layerId": null
+    },
+    "obj-light-ambient": {
+      "id": "obj-light-ambient",
+      "name": "环境光",
+      "kind": "light",
+      "parentId": null,
+      "children": [],
+      "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "lightId": "light-ambient",
+      "tags": ["灯光"],
+      "layerId": null
     }
   },
-  "rootIds": ["grp-sub", "grp-sup", "road-1", "fence-1", "gantry-1", "cam-main", "cam-aerial"],
+  "rootIds": ["grp-sub", "grp-sup", "road-1", "fence-1", "gantry-1", "cam-main", "cam-aerial", "obj-light-sun", "obj-light-ambient"],
   "materials": {
     "mat-concrete": {
       "id": "mat-concrete",

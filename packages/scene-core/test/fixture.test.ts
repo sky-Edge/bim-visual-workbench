@@ -16,7 +16,7 @@ describe('fixture 装载', () => {
   it('对象数、机位、关键帧与契约一致', () => {
     const api = createSceneApi(load())
     const st = api.getStats()
-    expect(st.objects).toBe(22)
+    expect(st.objects).toBe(24)
     expect(st.meshes).toBe(18)
     expect(st.cameras).toBe(2)
     expect(st.materials).toBe(4)
@@ -26,7 +26,8 @@ describe('fixture 装载', () => {
   it('根对象顺序固定', () => {
     const api = createSceneApi(load())
     expect(api.getDocument().rootIds).toEqual([
-      'grp-sub', 'grp-sup', 'road-1', 'fence-1', 'gantry-1', 'cam-main', 'cam-aerial',
+      'grp-sub', 'grp-sup', 'road-1', 'fence-1', 'gantry-1',
+      'cam-main', 'cam-aerial', 'obj-light-sun', 'obj-light-ambient',
     ])
   })
 
@@ -73,6 +74,6 @@ describe('fixture 装载', () => {
     const bad = load() as unknown as Record<string, unknown>
     delete bad.objects
     expect(() => api.deserialize(JSON.stringify(bad))).toThrow()
-    expect(api.getStats().objects).toBe(22)
+    expect(api.getStats().objects).toBe(24)
   })
 })

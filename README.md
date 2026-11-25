@@ -25,9 +25,24 @@ D:/app/bim开发_归档_v0.11_20261125.tar.gz   47 MB
 | `docs/BIM可视化工作台_产品开发说明书与AI提示词包.docx` | 产品定义：做什么、不做什么、五条设计原则 |
 | `docs/AI提示词包_复制即用.md` | 开发提示词：项目主提示词、验收、防跑偏 |
 
-## 下一步
+## 当前状态
 
-等方向确认。确认之前不动手写代码。
+引擎线（A）已完成 W0—W4，C3 构件全部交付；界面线（B）的 Electron 外壳、视口、面板已接上引擎。
+
+| 模块 | 状态 |
+|---|---|
+| C0 场景内核 | SceneDocument / .esscene 原子写 / 自动保存 / 崩溃恢复 / buildFrameState |
+| C2 对象与层级 | 增删改 / 父子 / 图层 / 标签 / 批量 / 撤销 200 步 / 相机灯光对象化 |
+| C3 参数化构件 | 12 基础体 + 25 工程构件，全部输出 GeometryData |
+| C9 插件宿主 | 未开始（W7—W8） |
+
+契约已冻结：`docs/CONTRACT-v1.0.md`。
+
+```bash
+pnpm install
+pnpm typecheck   # 含 fixtures 的跨线接口校验
+pnpm test
+```
 
 ## 工程约定（跨线）
 

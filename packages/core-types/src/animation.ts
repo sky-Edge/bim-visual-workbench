@@ -27,8 +27,8 @@ export interface Keyframe {
   time: number
   targetId: ObjectId
   path: AnimatablePath
-  /** 值：数字、三维向量、布尔，按 path 决定 */
-  value: number | [number, number, number] | boolean
+  /** 值：数字、三维向量、四元数、布尔，按 path 决定 */
+  value: number | [number, number, number] | [number, number, number, number] | boolean
   easing: Easing
   /** bezier 的四个控制参数，其它 easing 忽略 */
   bezier?: [number, number, number, number]

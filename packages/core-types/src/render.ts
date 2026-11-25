@@ -4,9 +4,10 @@
  * 可以按帧缓存、可以在插件里预演。
  */
 
-import type { AnimationId, ObjectId } from './ids.js'
+import type { AnimationId, MaterialId, ObjectId } from './ids.js'
 import type { Mat4 } from './math.js'
 import type { AtmosphereState, Light } from './camera.js'
+import type { Material } from './material.js'
 
 /** 一个已解析好的可见对象：矩阵算好、几何键给好，渲染端不用再遍历层级 */
 export interface RenderItem {
@@ -45,6 +46,10 @@ export interface RenderFrameState {
   lights: Light[]
   atmosphere: AtmosphereState
   items: RenderItem[]
+  /** 本帧用到的材质表：渲染端按 item.materialKey 查 */
+  materials: Record<string, Material>
+  /** 场景默认材质；item.materialKey 为 null 时用它 */
+  defaultMaterialId: MaterialId | null
   /** 输出分辨率（像素） */
   width: number
   height: number

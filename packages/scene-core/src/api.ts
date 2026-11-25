@@ -8,6 +8,7 @@
 import {
   CAMERA_DEFAULTS,
   DEFAULT_ATMOSPHERE,
+  MAT4_IDENTITY,
   LIGHT_DEFAULTS,
   MATERIAL_DEFAULTS,
   SceneError,
@@ -61,6 +62,7 @@ import {
 } from '@bimvz/core-types'
 import { buildComponent, isRegisteredKind } from '@bimvz/component-lib'
 import { lookAtView, orthographic, perspective } from './matrix.js'
+import { sampleAnimation, type SampledState } from './sample.js'
 import { CommandStack, command } from './command.js'
 import { EventBus } from './events.js'
 import { assertDocument, checkDocument } from './validate.js'
@@ -204,6 +206,63 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
     return o
   }
 
+  /** 可见性：自身可见 + 所有祖先可见 + 所属图层可见 */
+  const isObjectVisible = (id: string, cache = new Map<string, boolean>()): boolean => {
+    const hit = cache.get(id)
+    if (hit !== undefined) return hit
+    const o = doc.objects[id]
+    if (!o || !o.visible) {
+      cache.set(id, false)
+      return false
+    }
+    if (o.layerId) {
+      const l = doc.layers[o.layerId]
+      if (l && !l.visible) {
+        cache.set(id, false)
+        return false
+      }
+    }
+    const ok = o.parentId ? isObjectVisible(o.parentId, cache) : true
+    cache.set(id, ok)
+    return ok
+  }
+
+  /** 带动画覆盖的世界矩阵：override 里有的属性优先于文档 */
+  const worldMatrixWith = (id: string, over: Map<string, SampledState> | null): Mat4 => {
+    const chain: SceneObject[] = []
+    let cur: SceneObject | undefined = doc.objects[id]
+    while (cur) {
+      chain.unshift(cur)
+      cur = cur.parentId ? doc.objects[cur.parentId] : undefined
+    }
+    let m: Mat4 = [...MAT4_IDENTITY] as Mat4
+    for (const o of chain) {
+      const s = over?.get(o.id)
+      m = mat4Multiply(
+        m,
+        composeMatrix(
+          s?.position ?? o.transform.position,
+          s?.rotation ?? o.transform.rotation,
+          s?.scale ?? o.transform.scale,
+        ),
+      )
+    }
+    return m
+  }
+
+  /** 灯光按「灯光对象」收：对象隐藏、图层隐藏、父级隐藏都不发光 */
+  const collectLights = (): Light[] => {
+    const objs = Object.values(doc.objects).filter((o) => o.kind === 'light')
+    if (!objs.length) return Object.values(doc.lights) // 老文档没有灯光对象，退回全量
+    const out: Light[] = []
+    for (const o of objs) {
+      if (!isObjectVisible(o.id)) continue
+      const l = o.lightId ? doc.lights[o.lightId] : undefined
+      if (l) out.push(l)
+    }
+    return out
+  }
+
   /** 全场三角形数：走几何缓存，第一次统计会生成全部几何，之后是查表 */
   const countTriangles = (): number => {
     let n = 0
@@ -224,7 +283,8 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
   const api: SceneApi = {
     /* ---------------- 文档 ---------------- */
 
-    getDocument: () => doc,
+    /** 返回深拷贝：外部拿到的不是活引用，改了也不会影响场景 */
+    getDocument: () => clone(doc),
 
     getStats(): SceneStats {
       const objs = Object.values(doc.objects)
@@ -318,35 +378,22 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       const width = Math.max(1, Math.round(opts.width))
       const height = Math.max(1, Math.round(opts.height))
       const aspect = width / height
+      const time = opts.time ?? 0
 
-      // 1) 可见 mesh：自身可见 + 所有祖先可见 + 所属图层可见
-      const layerVisible = (layerId: string | undefined): boolean => {
-        if (!layerId) return true
-        const l = doc.layers[layerId]
-        return l ? l.visible : true
-      }
-      const visibleCache = new Map<string, boolean>()
-      const isVisible = (id: string): boolean => {
-        const hit = visibleCache.get(id)
-        if (hit !== undefined) return hit
-        const o = doc.objects[id]
-        if (!o || !o.visible || !layerVisible(o.layerId)) {
-          visibleCache.set(id, false)
-          return false
-        }
-        const ok = o.parentId ? isVisible(o.parentId) : true
-        visibleCache.set(id, ok)
-        return ok
-      }
+      // 动画归属在引擎：时间轴只给时间，插值与缓动在这里做
+      const anim = opts.animationId ? doc.animations[opts.animationId] : undefined
+      const sampled = anim ? sampleAnimation(anim, time) : null
 
+      // 1) 可见 mesh：自身 + 祖先 + 图层，三级都满足才进列表
       const items: RenderItem[] = []
       for (const o of Object.values(doc.objects)) {
         if (o.kind !== 'mesh') continue
-        if (!isVisible(o.id)) continue
+        if (!isObjectVisible(o.id)) continue
+        const s = sampled?.get(o.id)
+        if (s?.visible === false) continue
         items.push({
           objectId: o.id,
-          matrix: api.getWorldMatrix(o.id),
-          // 几何键用对象 ID：渲染端拿它调 getGeometry 并做缓存
+          matrix: worldMatrixWith(o.id, sampled),
           geometryKey: o.id,
           materialKey: o.materialId ?? doc.settings.defaultMaterialId ?? null,
           castShadow: true,
@@ -354,22 +401,33 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
         })
       }
 
-      // 2) 相机：优先用指定对象，否则取第一个相机对象
+      // 2) 相机：优先指定对象，否则取第一个相机对象；朝向由 Camera 记录决定
       let camObj = opts.cameraObjectId ? doc.objects[opts.cameraObjectId] : undefined
       if (!camObj || camObj.kind !== 'camera') {
         camObj = Object.values(doc.objects).find((o) => o.kind === 'camera')
       }
       const cam = camObj?.cameraId ? doc.cameras[camObj.cameraId] : undefined
+      const camSample = camObj ? sampled?.get(camObj.id) : undefined
       const eye: [number, number, number] = cam ? [...cam.position] : [60, 35, 60]
       const target: [number, number, number] = cam ? [...cam.target] : [0, 5, 0]
       const near = cam?.near ?? 0.5
       const far = cam?.far ?? 3000
-      const fov = cam?.fov ?? 38
+      const fov = camSample?.fov ?? cam?.fov ?? 38
       const orthoHeight = cam?.orthoHeight ?? 80
       const projection = cam?.projection ?? 'perspective'
 
+      // 3) 材质表：只带本帧用得到的
+      const matIds = new Set<string>()
+      for (const it of items) if (it.materialKey) matIds.add(it.materialKey)
+      if (doc.settings.defaultMaterialId) matIds.add(doc.settings.defaultMaterialId)
+      const materials: Record<string, Material> = {}
+      for (const id of matIds) {
+        const m = doc.materials[id]
+        if (m) materials[id] = clone(m)
+      }
+
       return {
-        time: opts.time ?? 0,
+        time,
         animationId: opts.animationId ?? null,
         camera: {
           viewMatrix: lookAtView(eye, target),
@@ -384,8 +442,10 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
           orthoHeight,
           projection,
         },
-        lights: Object.values(doc.lights),
+        lights: collectLights(),
         atmosphere: atmo,
+        materials,
+        defaultMaterialId: doc.settings.defaultMaterialId,
         items,
         width,
         height,
@@ -503,6 +563,16 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       }))
       const removedIds = subtree.map((s) => s.obj.id) as ObjectId[]
 
+      // 删相机/灯光对象时，把对应的记录一并带走，否则会留下没有对象的孤儿记录
+      const camIds = subtree
+        .filter((s) => s.obj.kind === 'camera' && s.obj.cameraId)
+        .map((s) => s.obj.cameraId as CameraId)
+      const litIds = subtree
+        .filter((s) => s.obj.kind === 'light' && s.obj.lightId)
+        .map((s) => s.obj.lightId as LightId)
+      const camSnaps = camIds.map((cid) => (doc.cameras[cid] ? clone(doc.cameras[cid]) : null))
+      const litSnaps = litIds.map((lid) => (doc.lights[lid] ? clone(doc.lights[lid]) : null))
+
       run(
         command(
           `删除 ${root.name}`,
@@ -510,6 +580,8 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
             const slot = slotOf(d, id)
             if (slot) dropId(slot.list, id)
             for (const s of subtree) delete d.objects[s.obj.id]
+            for (const cid of camIds) delete d.cameras[cid]
+            for (const lid of litIds) delete d.lights[lid]
           },
           (d) => {
             for (let i = subtree.length - 1; i >= 0; i--) {
@@ -519,6 +591,12 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
             const first = subtree[0]
             if (first.parentId === null) pushId(d.rootIds, first.obj.id, first.index)
             else if (d.objects[first.parentId]) pushId(d.objects[first.parentId].children, first.obj.id, first.index)
+            camSnaps.forEach((snap, i) => {
+              if (snap) d.cameras[camIds[i]] = clone(snap)
+            })
+            litSnaps.forEach((snap, i) => {
+              if (snap) d.lights[litIds[i]] = clone(snap)
+            })
           },
         ),
       )
@@ -752,17 +830,36 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
         near: CAMERA_DEFAULTS.near,
         far: CAMERA_DEFAULTS.far,
       }
+      // 相机记录和它的场景对象必须成对出现：大纲要列出机位、对象要能选中和打关键帧
+      const objId = newObjectId()
+      const obj: SceneObject = {
+        id: objId,
+        name: spec.name,
+        kind: 'camera',
+        parentId: null,
+        children: [],
+        transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        visible: true,
+        locked: false,
+        cameraId: id,
+        tags: [],
+      }
       run(
         command(
           `新建机位 ${spec.name}`,
           (d) => {
             d.cameras[id] = clone(cam)
+            d.objects[objId] = clone(obj)
+            pushId(d.rootIds, objId)
           },
           (d) => {
             delete d.cameras[id]
+            delete d.objects[objId]
+            dropId(d.rootIds, objId)
           },
         ),
       )
+      bus.emit('object:created', { id: objId })
       bus.emit('camera:changed', { id })
       return id
     },
@@ -817,17 +914,39 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
         target: spec.target ?? [...LIGHT_DEFAULTS.target],
         castShadow: spec.castShadow ?? LIGHT_DEFAULTS.castShadow,
       }
+      const objId = newObjectId()
+      const obj: SceneObject = {
+        id: objId,
+        name: spec.name,
+        kind: 'light',
+        parentId: null,
+        children: [],
+        transform: {
+          position: [...light.position],
+          rotation: [0, 0, 0, 1],
+          scale: [1, 1, 1],
+        },
+        visible: true,
+        locked: false,
+        lightId: id,
+        tags: [],
+      }
       run(
         command(
           `新建灯光 ${spec.name}`,
           (d) => {
             d.lights[id] = clone(light)
+            d.objects[objId] = clone(obj)
+            pushId(d.rootIds, objId)
           },
           (d) => {
             delete d.lights[id]
+            delete d.objects[objId]
+            dropId(d.rootIds, objId)
           },
         ),
       )
+      bus.emit('object:created', { id: objId })
       bus.emit('light:changed', { id })
       return id
     },
