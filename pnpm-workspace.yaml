@@ -1,0 +1,11 @@
+packages:
+  - 'packages/*'
+  - 'apps/*'
+
+allowBuilds:
+  esbuild: set this to true or false
+
+# esbuild 需要跑 postinstall 下载平台二进制，pnpm 默认拦截；
+# vitest 依赖它，必须放行，否则测试起不来。
+onlyBuiltDependencies:
+  - esbuild
