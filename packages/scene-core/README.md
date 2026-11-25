@@ -43,6 +43,27 @@ api.undo()                                         // 整批回退
 
 参数不合法或类别未注册时返回 `null`，不抛错 —— 单个构件有问题不该拖垮整场渲染。
 
+## 渲染输入
+
+`buildFrameState(opts)` 把整个场景压成渲染端要的一份数据：可见对象列表（已算好世界矩阵、几何键、材质键）、相机矩阵、灯光、氛围、分辨率。
+
+```ts
+const frame = api.buildFrameState({
+  cameraObjectId,        // 不传就取第一个相机对象
+  width: 1920, height: 1080,
+  quality: 'final',
+})
+
+for (const item of frame.items) {
+  const geo = api.getGeometry(item.objectId)   // GeometryData
+  const mat = item.materialKey ? api.getMaterial(item.materialKey) : null
+  // item.matrix 直接喂 THREE.Matrix4.fromArray()
+}
+```
+
+可见性规则：对象自身可见 **且** 所有祖先可见 **且** 所属图层可见，三者都满足才进列表。
+相机矩阵由 `near/far/fov/orthoHeight/projection` 现算，正对天顶时自动换参考轴，不会出现零向量叉积。
+
 ## 给 B 线的接入示例
 
 ```ts

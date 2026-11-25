@@ -4,7 +4,7 @@
  */
 
 import type { Animation } from './animation.js'
-import type { Camera, Light } from './camera.js'
+import type { AtmosphereState, Camera, Light } from './camera.js'
 import type { AnimationId, CameraId, LayerId, LightId, MaterialId, ObjectId } from './ids.js'
 import type { Material } from './material.js'
 import type { SceneLayer, SceneObject } from './object.js'
@@ -25,6 +25,23 @@ export interface SceneSettings {
   upAxis: 'y'
   /** 默认材质，新建对象没指定材质时用 */
   defaultMaterialId: MaterialId | null
+  /** 当前氛围；未设置时用 DEFAULT_ATMOSPHERE */
+  atmosphere?: AtmosphereState
+}
+
+/** 默认氛围：晴天偏冷，工程图看着干净 */
+export const DEFAULT_ATMOSPHERE: AtmosphereState = {
+  id: 'clear',
+  skyTop: [0.09, 0.24, 0.45],
+  skyHorizon: [0.55, 0.68, 0.8],
+  skyGround: [0.34, 0.35, 0.36],
+  sunDir: [0.36, 0.75, 0.55],
+  sunColor: [1, 0.95, 0.88],
+  sunIntensity: 2.3,
+  ambientIntensity: 0.35,
+  fog: { color: [0.62, 0.7, 0.78], near: 520, far: 2400 },
+  exposure: 1.06,
+  technical: false,
 }
 
 export const SCENE_SETTINGS_DEFAULTS: SceneSettings = {

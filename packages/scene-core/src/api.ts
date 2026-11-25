@@ -7,6 +7,7 @@
 
 import {
   CAMERA_DEFAULTS,
+  DEFAULT_ATMOSPHERE,
   LIGHT_DEFAULTS,
   MATERIAL_DEFAULTS,
   SceneError,
@@ -53,8 +54,13 @@ import {
   type DuplicateOptions,
   type MaterialPatch,
   type SceneEvents,
+  type RenderFrameState,
+  type RenderItem,
+  type BuildFrameOptions,
+  type AtmosphereState,
 } from '@bimvz/core-types'
 import { buildComponent, isRegisteredKind } from '@bimvz/component-lib'
+import { lookAtView, orthographic, perspective } from './matrix.js'
 import { CommandStack, command } from './command.js'
 import { EventBus } from './events.js'
 import { assertDocument, checkDocument } from './validate.js'
@@ -297,6 +303,87 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       }
       geoCache.set(id, { key, geo })
       return geo
+    },
+
+    buildFrameState(opts: BuildFrameOptions): RenderFrameState {
+      const atmo: AtmosphereState = doc.settings.atmosphere ?? DEFAULT_ATMOSPHERE
+      const width = Math.max(1, Math.round(opts.width))
+      const height = Math.max(1, Math.round(opts.height))
+      const aspect = width / height
+
+      // 1) 可见 mesh：自身可见 + 所有祖先可见 + 所属图层可见
+      const layerVisible = (layerId: string | undefined): boolean => {
+        if (!layerId) return true
+        const l = doc.layers[layerId]
+        return l ? l.visible : true
+      }
+      const visibleCache = new Map<string, boolean>()
+      const isVisible = (id: string): boolean => {
+        const hit = visibleCache.get(id)
+        if (hit !== undefined) return hit
+        const o = doc.objects[id]
+        if (!o || !o.visible || !layerVisible(o.layerId)) {
+          visibleCache.set(id, false)
+          return false
+        }
+        const ok = o.parentId ? isVisible(o.parentId) : true
+        visibleCache.set(id, ok)
+        return ok
+      }
+
+      const items: RenderItem[] = []
+      for (const o of Object.values(doc.objects)) {
+        if (o.kind !== 'mesh') continue
+        if (!isVisible(o.id)) continue
+        items.push({
+          objectId: o.id,
+          matrix: api.getWorldMatrix(o.id),
+          // 几何键用对象 ID：渲染端拿它调 getGeometry 并做缓存
+          geometryKey: o.id,
+          materialKey: o.materialId ?? doc.settings.defaultMaterialId ?? null,
+          castShadow: true,
+          receiveShadow: true,
+        })
+      }
+
+      // 2) 相机：优先用指定对象，否则取第一个相机对象
+      let camObj = opts.cameraObjectId ? doc.objects[opts.cameraObjectId] : undefined
+      if (!camObj || camObj.kind !== 'camera') {
+        camObj = Object.values(doc.objects).find((o) => o.kind === 'camera')
+      }
+      const cam = camObj?.cameraId ? doc.cameras[camObj.cameraId] : undefined
+      const eye: [number, number, number] = cam ? [...cam.position] : [60, 35, 60]
+      const target: [number, number, number] = cam ? [...cam.target] : [0, 5, 0]
+      const near = cam?.near ?? 0.5
+      const far = cam?.far ?? 3000
+      const fov = cam?.fov ?? 38
+      const orthoHeight = cam?.orthoHeight ?? 80
+      const projection = cam?.projection ?? 'perspective'
+
+      return {
+        time: opts.time ?? 0,
+        animationId: opts.animationId ?? null,
+        camera: {
+          viewMatrix: lookAtView(eye, target),
+          projectionMatrix:
+            projection === 'orthographic'
+              ? orthographic(orthoHeight, aspect, near, far)
+              : perspective(fov, aspect, near, far),
+          position: eye,
+          near,
+          far,
+          fov,
+          orthoHeight,
+          projection,
+        },
+        lights: Object.values(doc.lights),
+        atmosphere: atmo,
+        items,
+        width,
+        height,
+        transparentBackground: opts.transparentBackground ?? false,
+        quality: opts.quality ?? 'preview',
+      }
     },
 
     /* ---------------- 对象：写 ---------------- */
@@ -773,6 +860,27 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
         ),
       )
       bus.emit('light:changed', { id })
+    },
+
+    getAtmosphere(): AtmosphereState {
+      return doc.settings.atmosphere ?? DEFAULT_ATMOSPHERE
+    },
+
+    setAtmosphere(next: AtmosphereState): void {
+      const before = doc.settings.atmosphere ? clone(doc.settings.atmosphere) : null
+      const after = clone(next)
+      run(
+        command(
+          `切换氛围 ${next.id}`,
+          (d) => {
+            d.settings.atmosphere = clone(after)
+          },
+          (d) => {
+            if (before) d.settings.atmosphere = clone(before)
+            else delete d.settings.atmosphere
+          },
+        ),
+      )
     },
 
     /* ---------------- 图层 ---------------- */

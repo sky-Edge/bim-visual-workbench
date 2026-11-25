@@ -14,6 +14,8 @@ import type { SceneDocument, SceneMeta, SceneStats } from './document.js'
 import type { GeometryData } from './geometry.js'
 import type { AnimationId, CameraId, LayerId, LightId, MaterialId, ObjectId } from './ids.js'
 import type { Material, MaterialPreset } from './material.js'
+import type { AtmosphereState } from './camera.js'
+import type { RenderFrameState } from './render.js'
 import type { Mat4 } from './math.js'
 import type { CreateObjectSpec, ObjectFilter, ObjectPatch, SceneLayer, SceneObject } from './object.js'
 
@@ -68,6 +70,22 @@ export interface DuplicateOptions {
   offset?: [number, number, number]
 }
 
+export interface BuildFrameOptions {
+  /** 用哪个相机对象；不传则取第一个 kind==='camera' 的对象 */
+  cameraObjectId?: ObjectId
+  /** 动画时间（秒），静态出图传 0 */
+  time?: number
+  /** 当前播放的动画 */
+  animationId?: AnimationId | null
+  /** 输出分辨率 */
+  width: number
+  height: number
+  /** 画质档，预览降采样、出图拉满 */
+  quality?: 'preview' | 'final'
+  /** 透明背景（出 PNG 去底） */
+  transparentBackground?: boolean
+}
+
 export interface HistoryState {
   undo: number
   redo: number
@@ -105,6 +123,14 @@ export interface SceneApi {
   getStats(): SceneStats
   /** 是否有未保存改动 */
   isDirty(): boolean
+
+  /* ---------------- 渲染输入 ---------------- */
+
+  /**
+   * 组装一帧渲染需要的一切：可见对象 + 世界矩阵 + 几何键 + 材质键 + 相机矩阵 + 灯光 + 氛围。
+   * B 线的渲染端只认这个结构，不反过来问场景要东西。
+   */
+  buildFrameState(opts: BuildFrameOptions): RenderFrameState
 
   /* ---------------- 对象：读 ---------------- */
 
@@ -156,6 +182,11 @@ export interface SceneApi {
   getLight(id: LightId): Light | null
   updateLight(id: LightId, patch: Partial<Light>): void
   deleteLight(id: LightId): void
+
+  /* ---------------- 氛围 ---------------- */
+
+  getAtmosphere(): AtmosphereState
+  setAtmosphere(next: AtmosphereState): void
 
   /* ---------------- 图层 ---------------- */
 
