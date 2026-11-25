@@ -93,11 +93,6 @@ describe('无界面全链路', () => {
     expect(log.filter((l) => l.startsWith('h:')).length).toBe(2)
   })
 
-  it('文件 IO 在第二周之前明确报未实现', async () => {
-    const api = createSceneApi()
-    await expect(api.saveTo('x.esscene')).rejects.toThrow(/file io/)
-  })
-
   it('装载的文档能被原样导出（往返无损）', () => {
     const api = createSceneApi()
     api.createObject({ name: 'A', kind: 'mesh', transform: { position: [1, 2, 3] } })

@@ -56,7 +56,8 @@ import {
 } from '@bimvz/core-types'
 import { CommandStack, command } from './command.js'
 import { EventBus } from './events.js'
-import { assertDocument } from './validate.js'
+import { assertDocument, checkDocument } from './validate.js'
+import { createNodeFileIo, writeAtomic, type FileIo } from './io.js'
 
 /** 深拷贝：文档是纯数据，JSON 往返最稳，也顺手验证了可序列化性 */
 function clone<T>(v: T): T {
@@ -118,6 +119,11 @@ export interface SceneApiOptions {
   historyLimit?: number
   /** 装载时是否校验，默认 true */
   validateOnLoad?: boolean
+  /**
+   * 文件读写实现。不传则在第一次落盘时懒加载 Node fs。
+   * 渲染进程里请传入基于 IPC 或 IndexedDB 的实现。
+   */
+  io?: FileIo
 }
 
 export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions = {}): SceneApi {
@@ -130,6 +136,23 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
   let dirty = false
   let snapshot: string | null = null
   let autoTimer: ReturnType<typeof setInterval> | null = null
+  let io: FileIo | null = options.io ?? null
+  /** 懒加载 Node fs，浏览器环境调用落盘时才报错 */
+  const ensureIo = async (): Promise<FileIo> => {
+    if (!io) io = await createNodeFileIo()
+    return io
+  }
+  /** 校验一段文本是不是合法场景 */
+  const verifyText = (text: string): string | null => {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch (e) {
+      return `JSON 解析失败：${(e as Error).message}`
+    }
+    const errs = checkDocument(parsed)
+    return errs.length ? errs[0] : null
+  }
 
   const markDirty = (): void => {
     dirty = true
@@ -943,28 +966,67 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       emitHistory()
     },
 
-    async saveTo(_path: string): Promise<void> {
-      throw new SceneError('E_NOT_IMPLEMENTED', 'file io is not wired yet', { path: _path })
+    async saveTo(path: string): Promise<void> {
+      const fio = await ensureIo()
+      const text = JSON.stringify(doc, null, 2)
+      await writeAtomic(fio, path, text, verifyText)
+      dirty = false
+      bus.emit('document:dirty', { dirty: false })
     },
 
-    async loadFrom(_path: string): Promise<void> {
-      throw new SceneError('E_NOT_IMPLEMENTED', 'file io is not wired yet', { path: _path })
+    async loadFrom(path: string): Promise<void> {
+      const fio = await ensureIo()
+      const text = await fio.read(path)
+      const err = verifyText(text)
+      if (err) throw new SceneError('E_SERIALIZE_INVALID', 'file is not a valid scene', { path, reason: err })
+      const parsed = JSON.parse(text) as SceneDocument
+      doc = clone(parsed)
+      stack.clear()
+      dirty = false
+      bus.emit('document:loaded', { meta: doc.meta })
+      emitHistory()
     },
 
     /* ---------------- 自动保存 ---------------- */
 
     startAutoSave(opts?: AutoSaveOptions): () => void {
       const interval = opts?.intervalMs ?? 120_000
+      const path = opts?.path
       if (autoTimer) clearInterval(autoTimer)
       autoTimer = setInterval(() => {
         if (!dirty) return
         snapshot = JSON.stringify(doc)
+        // 有路径就落盘；落盘失败不能打断用户，下一次再试
+        if (!path) return
+        void (async () => {
+          try {
+            const fio = await ensureIo()
+            await writeAtomic(fio, `${path}.autosave`, snapshot as string, verifyText)
+          } catch {
+            // 静默重试：磁盘满、权限不足都走过这里
+          }
+        })()
       }, interval)
       // 允许测试里手动推进，不需要真等两分钟
       return () => {
         if (autoTimer) clearInterval(autoTimer)
         autoTimer = null
       }
+    },
+
+    async recoverFromDisk(path?: string): Promise<boolean> {
+      if (!path) return false
+      const fio = await ensureIo()
+      const p = `${path}.autosave`
+      if (!(await fio.exists(p))) return false
+      const text = await fio.read(p)
+      const err = verifyText(text)
+      if (err) return false
+      doc = JSON.parse(text) as SceneDocument
+      stack.clear()
+      dirty = true
+      bus.emit('document:loaded', { meta: doc.meta })
+      return true
     },
 
     recoverFromSnapshot(): boolean {

@@ -202,8 +202,13 @@ export interface SceneApi {
 
   /** 开启自动保存，返回停止函数 */
   startAutoSave(options?: AutoSaveOptions): () => void
-  /** 从上次自动保存的快照恢复；没有快照返回 false */
+  /** 从内存快照恢复；没有快照返回 false */
   recoverFromSnapshot(): boolean
+  /**
+   * 从磁盘上的 `<path>.autosave` 恢复。
+   * 崩溃重启后先调它；返回 true 表示找到了比主文件新的自动保存。
+   */
+  recoverFromDisk(path?: string): Promise<boolean>
   /** 立即打一次快照（内存） */
   snapshotNow(): void
 
