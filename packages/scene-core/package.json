@@ -8,7 +8,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@bimvz/core-types": "workspace:*"
+    "@bimvz/core-types": "workspace:*",
+    "@bimvz/component-lib": "workspace:*"
   },
   "files": [
     "src"

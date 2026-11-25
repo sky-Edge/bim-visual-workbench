@@ -54,6 +54,7 @@ import {
   type MaterialPatch,
   type SceneEvents,
 } from '@bimvz/core-types'
+import { buildComponent, isRegisteredKind } from '@bimvz/component-lib'
 import { CommandStack, command } from './command.js'
 import { EventBus } from './events.js'
 import { assertDocument, checkDocument } from './validate.js'
@@ -136,6 +137,18 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
   let dirty = false
   let snapshot: string | null = null
   let autoTimer: ReturnType<typeof setInterval> | null = null
+  /**
+   * 几何缓存：同一个对象、同一套参数只生成一次。
+   * 拖动相机时渲染端每帧都要几何，不缓存会一直重算几十万个三角形。
+   */
+  const geoCache = new Map<string, { key: string; geo: GeometryData | null }>()
+
+  /** 参数键：键排序后再拼，避免 {a,b} 和 {b,a} 被当成两组 */
+  const paramKey = (c: ComponentRef): string => {
+    const ks = Object.keys(c.params).sort()
+    return `${c.kind}|${ks.map((k) => `${k}=${JSON.stringify(c.params[k])}`).join('&')}`
+  }
+
   let io: FileIo | null = options.io ?? null
   /** 懒加载 Node fs，浏览器环境调用落盘时才报错 */
   const ensureIo = async (): Promise<FileIo> => {
@@ -177,6 +190,17 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
     return o
   }
 
+  /** 全场三角形数：走几何缓存，第一次统计会生成全部几何，之后是查表 */
+  const countTriangles = (): number => {
+    let n = 0
+    for (const o of Object.values(doc.objects)) {
+      if (o.kind !== 'mesh' || !o.component) continue
+      const g = api.getGeometry(o.id)
+      if (g) n += g.indices.length / 3
+    }
+    return n
+  }
+
   const requireMaterial = (id: MaterialId): Material => {
     const m = doc.materials[id]
     if (!m) throw notFound('material', id)
@@ -197,8 +221,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
         lights: objs.filter((o) => o.kind === 'light').length,
         materials: Object.keys(doc.materials).length,
         keyframes: Object.values(doc.animations).reduce((n, a) => n + a.keyframes.length, 0),
-        // 三角形数由 C3 生成几何后回填；第一周没有几何，固定 0
-        triangles: 0,
+        triangles: countTriangles(),
       }
     },
 
@@ -256,9 +279,24 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
     },
 
     getGeometry(id): GeometryData | null {
-      // 参数化构件的几何由 C3 生成，第一周尚未接入
-      if (!doc.objects[id]) throw notFound('object', id)
-      return null
+      const o = doc.objects[id]
+      if (!o) throw notFound('object', id)
+      if (!o.component) return null
+      if (!isRegisteredKind(o.component.kind)) return null
+
+      const key = paramKey(o.component)
+      const hit = geoCache.get(id)
+      if (hit && hit.key === key) return hit.geo
+
+      let geo: GeometryData | null = null
+      try {
+        geo = buildComponent(o.component.kind, o.component.params as Record<string, unknown>)
+      } catch {
+        // 单个构件参数不合法不该让整场渲染失败；返回 null，问题清单里另报
+        geo = null
+      }
+      geoCache.set(id, { key, geo })
+      return geo
     },
 
     /* ---------------- 对象：写 ---------------- */
@@ -389,6 +427,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
           },
         ),
       )
+      for (const oid of removedIds) geoCache.delete(oid)
       bus.emit('object:deleted', { id, removedIds })
     },
 
@@ -961,6 +1000,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       if (validateOnLoad) assertDocument(parsed)
       doc = clone(parsed as SceneDocument)
       stack.clear()
+      geoCache.clear()
       dirty = false
       bus.emit('document:loaded', { meta: doc.meta })
       emitHistory()

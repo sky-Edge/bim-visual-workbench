@@ -37,8 +37,33 @@ api.undo()                                         // 整批回退
 - **崩溃恢复**：重启后先调 `recoverFromDisk(path)`，它读 `.autosave` 并校验；返回 `false` 表示没有可恢复的快照。内存快照仍可用 `recoverFromSnapshot()`。
 - **文件适配器**：`FileIo` 接口，默认懒加载 Node fs。渲染进程要换成基于 IPC 或 IndexedDB 的实现，通过 `createSceneApi(doc, { io })` 注入。
 
+## 几何
+
+`getGeometry(id)` 按对象的 `component` 参数即时生成 `GeometryData`，内部走 `@bimvz/component-lib`，**按对象 + 参数键缓存**，重复取返回同一份。
+
+参数不合法或类别未注册时返回 `null`，不抛错 —— 单个构件有问题不该拖垮整场渲染。
+
+## 给 B 线的接入示例
+
+```ts
+const api = createSceneApi(doc)
+
+for (const obj of api.listObjects({ kind: 'mesh' })) {
+  const geo = api.getGeometry(obj.id)          // GeometryData | null
+  if (!geo) continue
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(geo.positions, 3))
+  g.setAttribute('normal',   new THREE.BufferAttribute(geo.normals, 3))
+  g.setAttribute('uv',       new THREE.BufferAttribute(geo.uvs, 2))
+  g.setIndex(new THREE.BufferAttribute(geo.indices, 1))
+  // 世界矩阵：api.getWorldMatrix(obj.id) → THREE.Matrix4.fromArray(...)
+}
+```
+
+几何原点在**底面中心、向 +Y 生长**，所以 `obj.transform.position` 的 y 就是构件底面标高。
+
 ## 已知限制
 
-- `getGeometry` 恒返回 `null`：参数化构件的几何生成属于 C3（W3—W4），届时连同"给定参数断言包围盒尺寸"的单测一起补。
-- `getStats().triangles` 固定 0，原因同上。
 - 自动保存不做版本轮转，只保留最近一份 `.autosave`。
+- 几何缓存按对象 ID 存，批量改参数不会主动清（下次 `getGeometry` 时按参数键比对，自动失效）。
+- 全场三角形统计走缓存，第一次调 `getStats()` 会生成全部几何，大场景下有一次性的几百毫秒开销。
