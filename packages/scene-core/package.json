@@ -5,7 +5,8 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./node-io": "./src/node-io.ts"
   },
   "dependencies": {
     "@bimvz/core-types": "workspace:*",

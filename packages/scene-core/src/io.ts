@@ -16,38 +16,6 @@ export interface FileIo {
 }
 
 /**
- * Node 环境的实现。
- * 用动态 import：浏览器打包时不会把 node:fs 打进产物。
- */
-export async function createNodeFileIo(): Promise<FileIo> {
-  const fs = await import('node:fs/promises')
-  const path = await import('node:path')
-  return {
-    read: (p) => fs.readFile(p, 'utf8'),
-    async write(p, data) {
-      await fs.mkdir(path.dirname(p), { recursive: true })
-      await fs.writeFile(p, data, 'utf8')
-    },
-    async exists(p) {
-      try {
-        await fs.access(p)
-        return true
-      } catch {
-        return false
-      }
-    },
-    rename: (a, b) => fs.rename(a, b),
-    async remove(p) {
-      try {
-        await fs.unlink(p)
-      } catch {
-        // 文件本来就不在，当作删掉了
-      }
-    },
-  }
-}
-
-/**
  * 原子写：先写临时文件 → 读回校验 → rename 覆盖。
  * 断电发生在任何一步，原文件都还是完整的旧版本，不会留下打不开的半截文件。
  *

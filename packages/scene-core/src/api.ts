@@ -64,7 +64,7 @@ import { lookAtView, orthographic, perspective } from './matrix.js'
 import { CommandStack, command } from './command.js'
 import { EventBus } from './events.js'
 import { assertDocument, checkDocument } from './validate.js'
-import { createNodeFileIo, writeAtomic, type FileIo } from './io.js'
+import { writeAtomic, type FileIo } from './io.js'
 
 /** 深拷贝：文档是纯数据，JSON 往返最稳，也顺手验证了可序列化性 */
 function clone<T>(v: T): T {
@@ -156,9 +156,17 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
   }
 
   let io: FileIo | null = options.io ?? null
-  /** 懒加载 Node fs，浏览器环境调用落盘时才报错 */
+  /**
+   * 文件能力必须由运行环境注入：
+   * 主进程用 node-io 的 createNodeFileIo，渲染进程用 IPC / IndexedDB 实现。
+   * 引擎不自己加载 node 模块 —— 那会让渲染进程的打包产物里留一个空壳。
+   */
   const ensureIo = async (): Promise<FileIo> => {
-    if (!io) io = await createNodeFileIo()
+    if (!io) {
+      throw new SceneError('E_NOT_IMPLEMENTED', 'file io not injected', {
+        hint: 'pass { io } to createSceneApi; main process can use createNodeFileIo from @bimvz/scene-core/node-io',
+      })
+    }
     return io
   }
   /** 校验一段文本是不是合法场景 */
