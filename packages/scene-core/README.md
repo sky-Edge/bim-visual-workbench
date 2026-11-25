@@ -83,6 +83,31 @@ for (const obj of api.listObjects({ kind: 'mesh' })) {
 
 几何原点在**底面中心、向 +Y 生长**，所以 `obj.transform.position` 的 y 就是构件底面标高。
 
+## 布置工具
+
+一次摆一排，不是一根一根点。计算与执行分开：
+
+```ts
+import { planGrid, planPath, planScatter, placeInstances, mirrorObjects } from '@bimvz/scene-core'
+
+const plan = planGrid({ countX: 2, countZ: 2, spacingX: 6, spacingZ: 6, origin: [0, -10, 0] })
+placeInstances(api, plan, {
+  name: '0#墩桩',
+  kind: 'mesh',
+  component: { kind: 'pile', params: { diameter: 1.5, length: 12 } },
+})
+```
+
+| 工具 | 用途 | 关键参数 |
+|---|---|---|
+| `planGrid` | 矩形阵列排桩、排墩 | countX/countZ/spacingX/spacingZ，`centered` 让阵列以原点对称 |
+| `planLinear` | 沿一个轴等距 | count/spacing/along，`faceAlong` 让朝向跟着转 90° |
+| `planPath` | 沿折线按**弧长**等距 | points/spacing/offset，`follow` 默认跟切线 |
+| `planScatter` | 随机撒布，同种子可复现 | min/max/count/seed，可设 `minDistance` |
+| `mirrorObjects` | 关于竖直平面对称复制 | axis/plane，位置和朝向一起翻 |
+
+`planXxx` 是纯函数，不碰场景；`placeInstances` 整批包一个事务，**撤销一次全退**。
+
 ## 已知限制
 
 - 自动保存不做版本轮转，只保留最近一份 `.autosave`。
