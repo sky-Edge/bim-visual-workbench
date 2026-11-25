@@ -1,0 +1,473 @@
+{
+  "formatVersion": "1.0",
+  "meta": {
+    "id": "scene-demo-bridge",
+    "name": "上跨营业线立交桥（示例）",
+    "projectName": "嘉善兴善公路上跨沪昆线",
+    "createdAt": 1764000000000,
+    "updatedAt": 1764000000000,
+    "author": "bimvz-core"
+  },
+  "settings": {
+    "unit": "m",
+    "gridSize": 10,
+    "gridDivisions": 60,
+    "backgroundColor": [0.09, 0.12, 0.16],
+    "upAxis": "y",
+    "defaultMaterialId": "mat-concrete"
+  },
+  "objects": {
+    "grp-sub": {
+      "id": "grp-sub",
+      "name": "桥梁下部",
+      "kind": "group",
+      "parentId": null,
+      "children": ["pile-1", "pile-2", "pile-3", "pile-4", "cap-1", "cap-2", "shaft-1", "shaft-2", "capbeam-1"],
+      "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "tags": ["结构", "下部"],
+      "layerId": "layer-structure"
+    },
+    "grp-sup": {
+      "id": "grp-sup",
+      "name": "桥梁上部",
+      "kind": "group",
+      "parentId": null,
+      "children": ["girder-1", "girder-2", "girder-3", "deck-1", "parapet-1", "parapet-2"],
+      "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "tags": ["结构", "上部"],
+      "layerId": "layer-structure"
+    },
+    "pile-1": {
+      "id": "pile-1",
+      "name": "0#墩-1#桩",
+      "kind": "mesh",
+      "parentId": "grp-sub",
+      "children": [],
+      "transform": { "position": [-2, -10, -2], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "pile", "params": { "diameter": 1.5, "length": 12 } },
+      "materialId": "mat-concrete",
+      "tags": ["桩基"],
+      "layerId": "layer-structure"
+    },
+    "pile-2": {
+      "id": "pile-2",
+      "name": "0#墩-2#桩",
+      "kind": "mesh",
+      "parentId": "grp-sub",
+      "children": [],
+      "transform": { "position": [2, -10, -2], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "pile", "params": { "diameter": 1.5, "length": 12 } },
+      "materialId": "mat-concrete",
+      "tags": ["桩基"],
+      "layerId": "layer-structure"
+    },
+    "pile-3": {
+      "id": "pile-3",
+      "name": "0#墩-3#桩",
+      "kind": "mesh",
+      "parentId": "grp-sub",
+      "children": [],
+      "transform": { "position": [-2, -10, 2], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "pile", "params": { "diameter": 1.5, "length": 12 } },
+      "materialId": "mat-concrete",
+      "tags": ["桩基"],
+      "layerId": "layer-structure"
+    },
+    "pile-4": {
+      "id": "pile-4",
+      "name": "0#墩-4#桩",
+      "kind": "mesh",
+      "parentId": "grp-sub",
+      "children": [],
+      "transform": { "position": [2, -10, 2], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "pile", "params": { "diameter": 1.5, "length": 12 } },
+      "materialId": "mat-concrete",
+      "tags": ["桩基"],
+      "layerId": "layer-structure"
+    },
+    "cap-1": {
+      "id": "cap-1",
+      "name": "0#墩承台",
+      "kind": "mesh",
+      "parentId": "grp-sub",
+      "children": [],
+      "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "pileCap", "params": { "width": 6, "height": 2, "depth": 6 } },
+      "materialId": "mat-concrete",
+      "tags": ["承台"],
+      "layerId": "layer-structure"
+    },
+    "cap-2": {
+      "id": "cap-2",
+      "name": "1#墩承台",
+      "kind": "mesh",
+      "parentId": "grp-sub",
+      "children": [],
+      "transform": { "position": [25, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "pileCap", "params": { "width": 6, "height": 2, "depth": 6 } },
+      "materialId": "mat-concrete",
+      "tags": ["承台"],
+      "layerId": "layer-structure"
+    },
+    "shaft-1": {
+      "id": "shaft-1",
+      "name": "0#墩身",
+      "kind": "mesh",
+      "parentId": "grp-sub",
+      "children": [],
+      "transform": { "position": [0, 2, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "pierShaft", "params": { "width": 2, "height": 6, "depth": 2 } },
+      "materialId": "mat-concrete",
+      "tags": ["墩身"],
+      "layerId": "layer-structure"
+    },
+    "shaft-2": {
+      "id": "shaft-2",
+      "name": "1#墩身",
+      "kind": "mesh",
+      "parentId": "grp-sub",
+      "children": [],
+      "transform": { "position": [25, 2, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "pierShaft", "params": { "width": 2, "height": 6, "depth": 2 } },
+      "materialId": "mat-concrete",
+      "tags": ["墩身"],
+      "layerId": "layer-structure"
+    },
+    "capbeam-1": {
+      "id": "capbeam-1",
+      "name": "0#墩盖梁",
+      "kind": "mesh",
+      "parentId": "grp-sub",
+      "children": [],
+      "transform": { "position": [0, 8, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "pierCap", "params": { "width": 8, "height": 1.5, "depth": 2 } },
+      "materialId": "mat-concrete",
+      "tags": ["盖梁"],
+      "layerId": "layer-structure"
+    },
+    "girder-1": {
+      "id": "girder-1",
+      "name": "第1孔箱梁",
+      "kind": "mesh",
+      "parentId": "grp-sup",
+      "children": [],
+      "transform": { "position": [12.5, 9.5, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "boxGirder", "params": { "length": 25, "width": 8, "height": 1.8 } },
+      "materialId": "mat-concrete",
+      "tags": ["箱梁"],
+      "layerId": "layer-structure"
+    },
+    "girder-2": {
+      "id": "girder-2",
+      "name": "第2孔箱梁",
+      "kind": "mesh",
+      "parentId": "grp-sup",
+      "children": [],
+      "transform": { "position": [37.5, 9.5, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "boxGirder", "params": { "length": 25, "width": 8, "height": 1.8 } },
+      "materialId": "mat-concrete",
+      "tags": ["箱梁"],
+      "layerId": "layer-structure"
+    },
+    "girder-3": {
+      "id": "girder-3",
+      "name": "第3孔箱梁（架设中）",
+      "kind": "mesh",
+      "parentId": "grp-sup",
+      "children": [],
+      "transform": { "position": [62.5, 9.5, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "boxGirder", "params": { "length": 25, "width": 8, "height": 1.8 } },
+      "materialId": "mat-concrete",
+      "tags": ["箱梁", "在建"],
+      "layerId": "layer-structure"
+    },
+    "deck-1": {
+      "id": "deck-1",
+      "name": "桥面铺装",
+      "kind": "mesh",
+      "parentId": "grp-sup",
+      "children": [],
+      "transform": { "position": [37.5, 11.3, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "deckPavement", "params": { "length": 75, "width": 8, "thickness": 0.2 } },
+      "materialId": "mat-asphalt",
+      "tags": ["铺装"],
+      "layerId": "layer-structure"
+    },
+    "parapet-1": {
+      "id": "parapet-1",
+      "name": "防撞护栏（左）",
+      "kind": "mesh",
+      "parentId": "grp-sup",
+      "children": [],
+      "transform": { "position": [37.5, 11.5, -3.9], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "parapet", "params": { "length": 75, "height": 1.1, "thickness": 0.35 } },
+      "materialId": "mat-paint",
+      "tags": ["护栏"],
+      "layerId": "layer-structure"
+    },
+    "parapet-2": {
+      "id": "parapet-2",
+      "name": "防撞护栏（右）",
+      "kind": "mesh",
+      "parentId": "grp-sup",
+      "children": [],
+      "transform": { "position": [37.5, 11.5, 3.9], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "parapet", "params": { "length": 75, "height": 1.1, "thickness": 0.35 } },
+      "materialId": "mat-paint",
+      "tags": ["护栏"],
+      "layerId": "layer-structure"
+    },
+    "road-1": {
+      "id": "road-1",
+      "name": "施工便道",
+      "kind": "mesh",
+      "parentId": null,
+      "children": [],
+      "transform": { "position": [30, 0, 22], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "temporaryRoad", "params": { "length": 140, "width": 6, "thickness": 0.15 } },
+      "materialId": "mat-asphalt",
+      "tags": ["临建"],
+      "layerId": "layer-temp"
+    },
+    "fence-1": {
+      "id": "fence-1",
+      "name": "施工围挡（北侧）",
+      "kind": "mesh",
+      "parentId": null,
+      "children": [],
+      "transform": { "position": [30, 0, 30], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "siteFence", "params": { "length": 120, "height": 2.2, "thickness": 0.1 } },
+      "materialId": "mat-steel",
+      "tags": ["临建", "防护"],
+      "layerId": "layer-temp"
+    },
+    "gantry-1": {
+      "id": "gantry-1",
+      "name": "龙门吊（MD30）",
+      "kind": "mesh",
+      "parentId": null,
+      "children": [],
+      "transform": { "position": [62.5, 0, 0], "rotation": [0, 0.7071, 0, 0.7071], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "component": { "kind": "gantryCrane", "params": { "span": 30, "height": 18, "length": 8 } },
+      "materialId": "mat-steel",
+      "tags": ["机械", "架梁"],
+      "layerId": "layer-plant"
+    },
+    "cam-main": {
+      "id": "cam-main",
+      "name": "主视角",
+      "kind": "camera",
+      "parentId": null,
+      "children": [],
+      "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "cameraId": "camera-main",
+      "tags": ["机位"],
+      "layerId": null
+    },
+    "cam-aerial": {
+      "id": "cam-aerial",
+      "name": "鸟瞰",
+      "kind": "camera",
+      "parentId": null,
+      "children": [],
+      "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "visible": true,
+      "locked": false,
+      "cameraId": "camera-aerial",
+      "tags": ["机位"],
+      "layerId": null
+    }
+  },
+  "rootIds": ["grp-sub", "grp-sup", "road-1", "fence-1", "gantry-1", "cam-main", "cam-aerial"],
+  "materials": {
+    "mat-concrete": {
+      "id": "mat-concrete",
+      "name": "混凝土",
+      "preset": "concrete",
+      "baseColor": [0.72, 0.73, 0.74],
+      "roughness": 0.9,
+      "metalness": 0.02,
+      "opacity": 1,
+      "doubleSided": false,
+      "textureScale": 4
+    },
+    "mat-steel": {
+      "id": "mat-steel",
+      "name": "钢构",
+      "preset": "steel",
+      "baseColor": [0.47, 0.5, 0.53],
+      "roughness": 0.42,
+      "metalness": 0.72,
+      "opacity": 1,
+      "doubleSided": false,
+      "textureScale": 2
+    },
+    "mat-asphalt": {
+      "id": "mat-asphalt",
+      "name": "沥青",
+      "preset": "asphalt",
+      "baseColor": [0.33, 0.34, 0.35],
+      "roughness": 0.88,
+      "metalness": 0.03,
+      "opacity": 1,
+      "doubleSided": false,
+      "textureScale": 6
+    },
+    "mat-paint": {
+      "id": "mat-paint",
+      "name": "涂装",
+      "preset": "paint",
+      "baseColor": [0.85, 0.85, 0.86],
+      "roughness": 0.6,
+      "metalness": 0.05,
+      "opacity": 1,
+      "doubleSided": false,
+      "textureScale": 2
+    }
+  },
+  "cameras": {
+    "camera-main": {
+      "id": "camera-main",
+      "name": "主视角",
+      "projection": "perspective",
+      "position": [-30, 14, 48],
+      "target": [37.5, 8, 0],
+      "fov": 38,
+      "orthoHeight": 80,
+      "near": 0.5,
+      "far": 3000
+    },
+    "camera-aerial": {
+      "id": "camera-aerial",
+      "name": "鸟瞰",
+      "projection": "perspective",
+      "position": [37.5, 95, 95],
+      "target": [37.5, 6, 0],
+      "fov": 42,
+      "orthoHeight": 140,
+      "near": 0.5,
+      "far": 3000
+    }
+  },
+  "lights": {
+    "light-sun": {
+      "id": "light-sun",
+      "name": "太阳",
+      "kind": "directional",
+      "color": [1, 0.95, 0.88],
+      "intensity": 2.3,
+      "position": [120, 180, 90],
+      "target": [37.5, 0, 0],
+      "castShadow": true
+    },
+    "light-ambient": {
+      "id": "light-ambient",
+      "name": "环境光",
+      "kind": "ambient",
+      "color": [0.62, 0.7, 0.8],
+      "intensity": 0.35,
+      "position": [0, 0, 0],
+      "target": [0, 0, 0],
+      "castShadow": false
+    }
+  },
+  "animations": {
+    "anim-crane": {
+      "id": "anim-crane",
+      "name": "龙门吊过孔",
+      "duration": 12,
+      "loop": false,
+      "keyframes": [
+        {
+          "id": "kf-1",
+          "time": 0,
+          "targetId": "gantry-1",
+          "path": "transform.position",
+          "value": [62.5, 0, 0],
+          "easing": "easeInOut"
+        },
+        {
+          "id": "kf-2",
+          "time": 6,
+          "targetId": "gantry-1",
+          "path": "transform.position",
+          "value": [62.5, 0, 14],
+          "easing": "easeInOut"
+        },
+        {
+          "id": "kf-3",
+          "time": 6,
+          "targetId": "girder-3",
+          "path": "transform.position",
+          "value": [62.5, 9.5, 0],
+          "easing": "linear"
+        }
+      ]
+    }
+  },
+  "layers": {
+    "layer-structure": {
+      "id": "layer-structure",
+      "name": "结构",
+      "visible": true,
+      "locked": false,
+      "order": 0
+    },
+    "layer-temp": {
+      "id": "layer-temp",
+      "name": "临建",
+      "visible": true,
+      "locked": false,
+      "order": 1
+    },
+    "layer-plant": {
+      "id": "layer-plant",
+      "name": "机械",
+      "visible": true,
+      "locked": false,
+      "order": 2
+    }
+  }
+}

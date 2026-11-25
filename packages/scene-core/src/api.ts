@@ -1,0 +1,1004 @@
+/**
+ * sceneApi 的内存实现。
+ *
+ * 第一周只做内存：serialize / deserialize / snapshot 可用，
+ * saveTo / loadFrom 未接文件系统，调用会抛 E_NOT_IMPLEMENTED（第二周接 Electron 主进程）。
+ */
+
+import {
+  CAMERA_DEFAULTS,
+  LIGHT_DEFAULTS,
+  MATERIAL_DEFAULTS,
+  SceneError,
+  composeMatrix,
+  createEmptyDocument,
+  invalidArg,
+  mat4Multiply,
+  newAnimationId,
+  newCameraId,
+  newLayerId,
+  newLightId,
+  newMaterialId,
+  newObjectId,
+  notFound,
+  type Animation,
+  type AnimationId,
+  type Camera,
+  type CameraId,
+  type ComponentRef,
+  type CreateObjectSpec,
+  type GeometryData,
+  type HistoryState,
+  type Keyframe,
+  type LayerId,
+  type Light,
+  type LightId,
+  type Mat4,
+  type Material,
+  type MaterialId,
+  type ObjectFilter,
+  type ObjectId,
+  type ObjectPatch,
+  type SceneApi,
+  type SceneDocument,
+  type SceneEventName,
+  type SceneLayer,
+  type SceneObject,
+  type SceneSettings,
+  type SceneStats,
+  type AutoSaveOptions,
+  type CreateCameraSpec,
+  type CreateLightSpec,
+  type CreateMaterialSpec,
+  type DuplicateOptions,
+  type MaterialPatch,
+  type SceneEvents,
+} from '@bimvz/core-types'
+import { CommandStack, command } from './command.js'
+import { EventBus } from './events.js'
+import { assertDocument } from './validate.js'
+
+/** 深拷贝：文档是纯数据，JSON 往返最稳，也顺手验证了可序列化性 */
+function clone<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T
+}
+
+function pushId(list: string[], id: string, index?: number): void {
+  if (list.includes(id)) return
+  if (index === undefined || index < 0 || index > list.length) list.push(id)
+  else list.splice(index, 0, id)
+}
+
+function dropId(list: string[], id: string): void {
+  const i = list.indexOf(id)
+  if (i >= 0) list.splice(i, 1)
+}
+
+/** 取某对象在父级 children（或根列表）里的位置 */
+function slotOf(doc: SceneDocument, id: string): { list: string[]; index: number } | null {
+  const o = doc.objects[id]
+  if (!o) return null
+  if (o.parentId === null) {
+    const list = doc.rootIds as string[]
+    const i = list.indexOf(id)
+    return i >= 0 ? { list: doc.rootIds as string[], index: i } : null
+  }
+  const parent = doc.objects[o.parentId]
+  if (!parent) return null
+  const list = parent.children as string[]
+  const i = list.indexOf(id)
+  return i >= 0 ? { list: parent.children as string[], index: i } : null
+}
+
+/** 收集子树（含自己），父在前子在后 */
+function collectSubtree(doc: SceneDocument, rootId: string): SceneObject[] {
+  const out: SceneObject[] = []
+  const walk = (id: string): void => {
+    const o = doc.objects[id]
+    if (!o) return
+    out.push(o)
+    for (const c of o.children) walk(c)
+  }
+  walk(rootId)
+  return out
+}
+
+/** id 是否是 ancestorId 的后代 */
+function isDescendant(doc: SceneDocument, ancestorId: string, id: string): boolean {
+  let cur = doc.objects[id]
+  while (cur && cur.parentId) {
+    if (cur.parentId === ancestorId) return true
+    cur = doc.objects[cur.parentId]
+  }
+  return false
+}
+
+export interface SceneApiOptions {
+  /** 历史栈深度，默认 200 */
+  historyLimit?: number
+  /** 装载时是否校验，默认 true */
+  validateOnLoad?: boolean
+}
+
+export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions = {}): SceneApi {
+  const validateOnLoad = options.validateOnLoad !== false
+  let doc: SceneDocument = initial ? clone(initial) : createEmptyDocument('未命名场景')
+  if (initial && validateOnLoad) assertDocument(doc)
+
+  const stack = new CommandStack(options.historyLimit ?? 200)
+  const bus = new EventBus()
+  let dirty = false
+  let snapshot: string | null = null
+  let autoTimer: ReturnType<typeof setInterval> | null = null
+
+  const markDirty = (): void => {
+    dirty = true
+    doc.meta.updatedAt = Date.now()
+    bus.emit('document:dirty', { dirty: true })
+  }
+
+  const emitHistory = (): void => {
+    bus.emit('history:changed', stack.state())
+  }
+
+  /** 跑一条命令，统一收尾：脏标记 + 历史事件 */
+  const run = (cmd: { label: string; do: (d: SceneDocument) => void; undo: (d: SceneDocument) => void }): void => {
+    stack.run(cmd, doc)
+    markDirty()
+    emitHistory()
+  }
+
+  const requireObject = (id: ObjectId): SceneObject => {
+    const o = doc.objects[id]
+    if (!o) throw notFound('object', id)
+    return o
+  }
+
+  const requireMaterial = (id: MaterialId): Material => {
+    const m = doc.materials[id]
+    if (!m) throw notFound('material', id)
+    return m
+  }
+
+  const api: SceneApi = {
+    /* ---------------- 文档 ---------------- */
+
+    getDocument: () => doc,
+
+    getStats(): SceneStats {
+      const objs = Object.values(doc.objects)
+      return {
+        objects: objs.length,
+        meshes: objs.filter((o) => o.kind === 'mesh').length,
+        cameras: objs.filter((o) => o.kind === 'camera').length,
+        lights: objs.filter((o) => o.kind === 'light').length,
+        materials: Object.keys(doc.materials).length,
+        keyframes: Object.values(doc.animations).reduce((n, a) => n + a.keyframes.length, 0),
+        // 三角形数由 C3 生成几何后回填；第一周没有几何，固定 0
+        triangles: 0,
+      }
+    },
+
+    isDirty: () => dirty,
+
+    /* ---------------- 对象：读 ---------------- */
+
+    getObject: (id) => doc.objects[id] ?? null,
+
+    listObjects(filter?: ObjectFilter): SceneObject[] {
+      let list = Object.values(doc.objects)
+      if (filter) {
+        if (filter.kind) list = list.filter((o) => o.kind === filter.kind)
+        if (filter.layerId) list = list.filter((o) => o.layerId === filter.layerId)
+        if (filter.tags && filter.tags.length) {
+          list = list.filter((o) => filter.tags!.every((t) => o.tags.includes(t)))
+        }
+        if (filter.nameContains) {
+          const q = filter.nameContains.toLowerCase()
+          list = list.filter((o) => o.name.toLowerCase().includes(q))
+        }
+        if (filter.visibleOnly) list = list.filter((o) => o.visible)
+      }
+      return list
+    },
+
+    getChildren(id) {
+      const o = doc.objects[id]
+      if (!o) return []
+      return o.children.map((c) => doc.objects[c]).filter(Boolean)
+    },
+
+    getPath(id) {
+      const path: ObjectId[] = []
+      let cur = doc.objects[id]
+      while (cur) {
+        path.unshift(cur.id)
+        cur = cur.parentId ? doc.objects[cur.parentId] : (undefined as never)
+      }
+      return path
+    },
+
+    getWorldMatrix(id): Mat4 {
+      const chain: SceneObject[] = []
+      let cur = doc.objects[id]
+      while (cur) {
+        chain.unshift(cur)
+        cur = cur.parentId ? doc.objects[cur.parentId] : (undefined as never)
+      }
+      let m = composeMatrix([0, 0, 0], [0, 0, 0, 1], [1, 1, 1])
+      for (const o of chain) {
+        m = mat4Multiply(m, composeMatrix(o.transform.position, o.transform.rotation, o.transform.scale))
+      }
+      return m
+    },
+
+    getGeometry(id): GeometryData | null {
+      // 参数化构件的几何由 C3 生成，第一周尚未接入
+      if (!doc.objects[id]) throw notFound('object', id)
+      return null
+    },
+
+    /* ---------------- 对象：写 ---------------- */
+
+    createObject(spec: CreateObjectSpec): ObjectId {
+      if (!spec.name) throw invalidArg('name is required')
+      const parentId = spec.parentId ?? null
+      if (parentId && !doc.objects[parentId]) throw notFound('object', parentId)
+
+      const id = newObjectId()
+      const obj: SceneObject = {
+        id,
+        name: spec.name,
+        kind: spec.kind,
+        parentId,
+        children: [],
+        transform: {
+          position: spec.transform?.position ?? [0, 0, 0],
+          rotation: spec.transform?.rotation ?? [0, 0, 0, 1],
+          scale: spec.transform?.scale ?? [1, 1, 1],
+        },
+        visible: true,
+        locked: false,
+        tags: spec.tags ? [...spec.tags] : [],
+        ...(spec.component ? { component: clone(spec.component) } : {}),
+        ...(spec.importedGeometryKey ? { importedGeometryKey: spec.importedGeometryKey } : {}),
+        ...(spec.materialId ? { materialId: spec.materialId } : {}),
+        ...(spec.cameraId ? { cameraId: spec.cameraId } : {}),
+        ...(spec.lightId ? { lightId: spec.lightId } : {}),
+        ...(spec.annotation ? { annotation: clone(spec.annotation) } : {}),
+        ...(spec.layerId ? { layerId: spec.layerId } : {}),
+        ...(spec.userData ? { userData: clone(spec.userData) } : {}),
+      }
+
+      run(
+        command(
+          `创建 ${spec.name}`,
+          (d) => {
+            d.objects[id] = clone(obj)
+            if (parentId) pushId(d.objects[parentId].children, id)
+            else pushId(d.rootIds, id)
+          },
+          (d) => {
+            const cur = d.objects[id]
+            if (cur) {
+              const slot = slotOf(d, id)
+              if (slot) dropId(slot.list, id)
+              delete d.objects[id]
+            }
+          },
+        ),
+      )
+      bus.emit('object:created', { id })
+      return id
+    },
+
+    updateObject(id: ObjectId, patch: ObjectPatch): void {
+      const before = clone(requireObject(id))
+      const after = clone(before)
+
+      if (patch.name !== undefined) after.name = patch.name
+      if (patch.visible !== undefined) after.visible = patch.visible
+      if (patch.locked !== undefined) after.locked = patch.locked
+      if (patch.tags !== undefined) after.tags = [...patch.tags]
+      if (patch.component !== undefined) after.component = clone(patch.component)
+      if (patch.userData !== undefined) after.userData = clone(patch.userData)
+      if (patch.materialId !== undefined) {
+        if (patch.materialId === null) delete after.materialId
+        else {
+          requireMaterial(patch.materialId)
+          after.materialId = patch.materialId
+        }
+      }
+      if (patch.layerId !== undefined) {
+        if (patch.layerId === null) delete after.layerId
+        else after.layerId = patch.layerId
+      }
+      if (patch.transform) {
+        after.transform = {
+          position: patch.transform.position ? [...patch.transform.position] : [...after.transform.position],
+          rotation: patch.transform.rotation ? [...patch.transform.rotation] : [...after.transform.rotation],
+          scale: patch.transform.scale ? [...patch.transform.scale] : [...after.transform.scale],
+        }
+      }
+
+      const changed = Object.keys(patch) as (keyof ObjectPatch)[]
+      run(
+        command(
+          `修改 ${before.name}`,
+          (d) => {
+            d.objects[id] = clone(after)
+          },
+          (d) => {
+            d.objects[id] = clone(before)
+          },
+        ),
+      )
+      bus.emit('object:updated', { id, changed })
+    },
+
+    deleteObject(id: ObjectId): void {
+      const root = requireObject(id)
+      if (root.locked) throw new SceneError('E_LOCKED', 'object is locked', { id })
+
+      const subtree = collectSubtree(doc, id).map((o) => ({
+        obj: clone(o),
+        parentId: o.parentId,
+        index: o.parentId === null ? doc.rootIds.indexOf(o.id) : doc.objects[o.parentId].children.indexOf(o.id),
+      }))
+      const removedIds = subtree.map((s) => s.obj.id) as ObjectId[]
+
+      run(
+        command(
+          `删除 ${root.name}`,
+          (d) => {
+            const slot = slotOf(d, id)
+            if (slot) dropId(slot.list, id)
+            for (const s of subtree) delete d.objects[s.obj.id]
+          },
+          (d) => {
+            for (let i = subtree.length - 1; i >= 0; i--) {
+              const s = subtree[i]
+              d.objects[s.obj.id] = clone(s.obj)
+            }
+            const first = subtree[0]
+            if (first.parentId === null) pushId(d.rootIds, first.obj.id, first.index)
+            else if (d.objects[first.parentId]) pushId(d.objects[first.parentId].children, first.obj.id, first.index)
+          },
+        ),
+      )
+      bus.emit('object:deleted', { id, removedIds })
+    },
+
+    reparent(id: ObjectId, newParentId: ObjectId | null, index?: number): void {
+      const obj = requireObject(id)
+      if (newParentId && !doc.objects[newParentId]) throw notFound('object', newParentId)
+      if (newParentId === id) throw new SceneError('E_PARENT_CYCLE', 'cannot parent to self', { id })
+      if (newParentId && isDescendant(doc, id, newParentId)) {
+        throw new SceneError('E_PARENT_CYCLE', 'cannot parent to own descendant', { id, newParentId })
+      }
+
+      const from = obj.parentId
+      const oldSlot = slotOf(doc, id)
+      if (!oldSlot) throw new SceneError('E_COMMAND_FAILED', 'object has no slot', { id })
+      const oldIndex = oldSlot.index
+
+      run(
+        command(
+          `移动 ${obj.name}`,
+          (d) => {
+            const s = slotOf(d, id)
+            if (s) dropId(s.list, id)
+            d.objects[id].parentId = newParentId
+            if (newParentId) pushId(d.objects[newParentId].children, id, index)
+            else pushId(d.rootIds, id, index)
+          },
+          (d) => {
+            const s = slotOf(d, id)
+            if (s) dropId(s.list, id)
+            d.objects[id].parentId = from
+            if (from) pushId(d.objects[from].children, id, oldIndex)
+            else pushId(d.rootIds, id, oldIndex)
+          },
+        ),
+      )
+      bus.emit('object:reparented', { id, from, to: newParentId })
+    },
+
+    duplicateObject(id: ObjectId, opts?: DuplicateOptions): ObjectId[] {
+      const root = requireObject(id)
+      const deep = opts?.deep !== false
+      const offset = opts?.offset ?? [0, 0, 0]
+      const suffix = opts?.suffix ?? '副本'
+
+      const srcs = deep ? collectSubtree(doc, id) : [root]
+      const idMap = new Map<string, string>()
+      for (const s of srcs) idMap.set(s.id, newObjectId())
+
+      const copies: SceneObject[] = srcs.map((s) => {
+        const nid = idMap.get(s.id)!
+        const copy: SceneObject = clone(s)
+        copy.id = nid as ObjectId
+        copy.name = `${s.name} ${suffix}`
+        copy.parentId = s.parentId && idMap.has(s.parentId) ? (idMap.get(s.parentId) as ObjectId) : s.parentId
+        copy.children = s.children.filter((c) => idMap.has(c)).map((c) => idMap.get(c) as ObjectId)
+        copy.transform = {
+          position: [s.transform.position[0] + offset[0], s.transform.position[1] + offset[1], s.transform.position[2] + offset[2]],
+          rotation: [...s.transform.rotation] as [number, number, number, number],
+          scale: [...s.transform.scale] as [number, number, number],
+        }
+        return copy
+      })
+
+      const newRootId = idMap.get(id)!
+      const rootParent = root.parentId
+      const newIds = [...idMap.values()] as ObjectId[]
+
+      run(
+        command(
+          `复制 ${root.name}`,
+          (d) => {
+            for (const c of copies) d.objects[c.id] = clone(c)
+            if (rootParent) pushId(d.objects[rootParent].children, newRootId)
+            else pushId(d.rootIds, newRootId)
+          },
+          (d) => {
+            const slot = slotOf(d, newRootId)
+            if (slot) dropId(slot.list, newRootId)
+            for (const c of copies) delete d.objects[c.id]
+          },
+        ),
+      )
+      return newIds
+    },
+
+    setComponent(id: ObjectId, component: ComponentRef): void {
+      const obj = requireObject(id)
+      const before = obj.component ? clone(obj.component) : undefined
+      const after = clone(component)
+      run(
+        command(
+          `改参数 ${obj.name}`,
+          (d) => {
+            d.objects[id].component = clone(after)
+          },
+          (d) => {
+            if (before) d.objects[id].component = clone(before)
+            else delete d.objects[id].component
+          },
+        ),
+      )
+    },
+
+    /* ---------------- 批量 ---------------- */
+
+    updateObjects(ids: ObjectId[], patch: ObjectPatch): void {
+      if (!ids.length) return
+      stack.begin(`批量修改 ${ids.length} 个对象`)
+      try {
+        for (const id of ids) api.updateObject(id, patch)
+      } finally {
+        stack.end()
+      }
+    },
+
+    deleteObjects(ids: ObjectId[]): void {
+      if (!ids.length) return
+      stack.begin(`批量删除 ${ids.length} 个对象`)
+      try {
+        for (const id of ids) {
+          if (doc.objects[id]) api.deleteObject(id)
+        }
+      } finally {
+        stack.end()
+      }
+    },
+
+    /* ---------------- 材质 ---------------- */
+
+    createMaterial(spec: CreateMaterialSpec): MaterialId {
+      const id = newMaterialId()
+      const base = MATERIAL_DEFAULTS
+      const mat: Material = {
+        id,
+        name: spec.name,
+        preset: spec.preset ?? base.preset,
+        baseColor: spec.baseColor ?? [...base.baseColor],
+        roughness: spec.roughness ?? base.roughness,
+        metalness: spec.metalness ?? base.metalness,
+        opacity: spec.opacity ?? base.opacity,
+        doubleSided: spec.doubleSided ?? base.doubleSided,
+        textureScale: spec.textureScale ?? base.textureScale,
+      }
+      run(
+        command(
+          `新建材质 ${spec.name}`,
+          (d) => {
+            d.materials[id] = clone(mat)
+          },
+          (d) => {
+            delete d.materials[id]
+          },
+        ),
+      )
+      bus.emit('material:changed', { id })
+      return id
+    },
+
+    getMaterial: (id) => doc.materials[id] ?? null,
+
+    listMaterials: () => Object.values(doc.materials),
+
+    updateMaterial(id: MaterialId, patch: MaterialPatch): void {
+      const before = clone(requireMaterial(id))
+      const after = clone(before)
+      Object.assign(after, patch)
+      run(
+        command(
+          `修改材质 ${before.name}`,
+          (d) => {
+            d.materials[id] = clone(after)
+          },
+          (d) => {
+            d.materials[id] = clone(before)
+          },
+        ),
+      )
+      bus.emit('material:changed', { id })
+    },
+
+    deleteMaterial(id: MaterialId): void {
+      const mat = requireMaterial(id)
+      const users = Object.values(doc.objects).filter((o) => o.materialId === id).map((o) => o.id)
+      const snapshotMat = clone(mat)
+      run(
+        command(
+          `删除材质 ${mat.name}`,
+          (d) => {
+            delete d.materials[id]
+            for (const oid of users) {
+              if (d.objects[oid]) delete d.objects[oid].materialId
+            }
+          },
+          (d) => {
+            d.materials[id] = clone(snapshotMat)
+            for (const oid of users) {
+              if (d.objects[oid]) d.objects[oid].materialId = id
+            }
+          },
+        ),
+      )
+      bus.emit('material:changed', { id })
+    },
+
+    assignMaterial(ids: ObjectId[], materialId: MaterialId | null): void {
+      if (materialId) requireMaterial(materialId)
+      stack.begin(`指定材质 ${ids.length} 个对象`)
+      try {
+        for (const id of ids) api.updateObject(id, { materialId })
+      } finally {
+        stack.end()
+      }
+    },
+
+    /* ---------------- 相机与灯光 ---------------- */
+
+    createCamera(spec: CreateCameraSpec): CameraId {
+      const id = newCameraId()
+      const cam: Camera = {
+        id,
+        name: spec.name,
+        projection: spec.projection ?? CAMERA_DEFAULTS.projection,
+        position: spec.position ?? [...CAMERA_DEFAULTS.position],
+        target: spec.target ?? [...CAMERA_DEFAULTS.target],
+        fov: spec.fov ?? CAMERA_DEFAULTS.fov,
+        orthoHeight: spec.orthoHeight ?? CAMERA_DEFAULTS.orthoHeight,
+        near: CAMERA_DEFAULTS.near,
+        far: CAMERA_DEFAULTS.far,
+      }
+      run(
+        command(
+          `新建机位 ${spec.name}`,
+          (d) => {
+            d.cameras[id] = clone(cam)
+          },
+          (d) => {
+            delete d.cameras[id]
+          },
+        ),
+      )
+      bus.emit('camera:changed', { id })
+      return id
+    },
+
+    getCamera: (id) => doc.cameras[id] ?? null,
+
+    updateCamera(id: CameraId, patch: Partial<Camera>): void {
+      const before = clone(doc.cameras[id] ?? (null as unknown as Camera))
+      if (!before) throw notFound('camera', id)
+      const after = { ...clone(before), ...clone(patch) } as Camera
+      run(
+        command(
+          `修改机位 ${before.name}`,
+          (d) => {
+            d.cameras[id] = clone(after)
+          },
+          (d) => {
+            d.cameras[id] = clone(before)
+          },
+        ),
+      )
+      bus.emit('camera:changed', { id })
+    },
+
+    deleteCamera(id: CameraId): void {
+      const cam = doc.cameras[id]
+      if (!cam) throw notFound('camera', id)
+      const shot = clone(cam)
+      run(
+        command(
+          `删除机位 ${cam.name}`,
+          (d) => {
+            delete d.cameras[id]
+          },
+          (d) => {
+            d.cameras[id] = clone(shot)
+          },
+        ),
+      )
+      bus.emit('camera:changed', { id })
+    },
+
+    createLight(spec: CreateLightSpec): LightId {
+      const id = newLightId()
+      const light: Light = {
+        id,
+        name: spec.name,
+        kind: spec.kind,
+        color: spec.color ?? [...LIGHT_DEFAULTS.color],
+        intensity: spec.intensity ?? LIGHT_DEFAULTS.intensity,
+        position: spec.position ?? [...LIGHT_DEFAULTS.position],
+        target: spec.target ?? [...LIGHT_DEFAULTS.target],
+        castShadow: spec.castShadow ?? LIGHT_DEFAULTS.castShadow,
+      }
+      run(
+        command(
+          `新建灯光 ${spec.name}`,
+          (d) => {
+            d.lights[id] = clone(light)
+          },
+          (d) => {
+            delete d.lights[id]
+          },
+        ),
+      )
+      bus.emit('light:changed', { id })
+      return id
+    },
+
+    getLight: (id) => doc.lights[id] ?? null,
+
+    updateLight(id: LightId, patch: Partial<Light>): void {
+      const before = doc.lights[id] ? clone(doc.lights[id]) : null
+      if (!before) throw notFound('light', id)
+      const after = { ...clone(before), ...clone(patch) } as Light
+      run(
+        command(
+          `修改灯光 ${before.name}`,
+          (d) => {
+            d.lights[id] = clone(after)
+          },
+          (d) => {
+            d.lights[id] = clone(before)
+          },
+        ),
+      )
+      bus.emit('light:changed', { id })
+    },
+
+    deleteLight(id: LightId): void {
+      const light = doc.lights[id]
+      if (!light) throw notFound('light', id)
+      const shot = clone(light)
+      run(
+        command(
+          `删除灯光 ${light.name}`,
+          (d) => {
+            delete d.lights[id]
+          },
+          (d) => {
+            d.lights[id] = clone(shot)
+          },
+        ),
+      )
+      bus.emit('light:changed', { id })
+    },
+
+    /* ---------------- 图层 ---------------- */
+
+    createLayer(name: string): LayerId {
+      const id = newLayerId()
+      const layer: SceneLayer = {
+        id,
+        name,
+        visible: true,
+        locked: false,
+        order: Object.keys(doc.layers).length,
+      }
+      run(
+        command(
+          `新建图层 ${name}`,
+          (d) => {
+            d.layers[id] = { ...layer }
+          },
+          (d) => {
+            delete d.layers[id]
+          },
+        ),
+      )
+      return id
+    },
+
+    listLayers: () => Object.values(doc.layers).sort((a, b) => a.order - b.order),
+
+    updateLayer(id: LayerId, patch: Partial<SceneLayer>): void {
+      const before = doc.layers[id] ? { ...doc.layers[id] } : null
+      if (!before) throw notFound('layer', id)
+      const after = { ...before, ...patch }
+      run(
+        command(
+          `修改图层 ${before.name}`,
+          (d) => {
+            d.layers[id] = { ...after }
+          },
+          (d) => {
+            d.layers[id] = { ...before }
+          },
+        ),
+      )
+    },
+
+    deleteLayer(id: LayerId): void {
+      const layer = doc.layers[id]
+      if (!layer) throw notFound('layer', id)
+      const affected = Object.values(doc.objects).filter((o) => o.layerId === id).map((o) => o.id)
+      const shot = { ...layer }
+      run(
+        command(
+          `删除图层 ${layer.name}`,
+          (d) => {
+            delete d.layers[id]
+            for (const oid of affected) if (d.objects[oid]) delete d.objects[oid].layerId
+          },
+          (d) => {
+            d.layers[id] = { ...shot }
+            for (const oid of affected) if (d.objects[oid]) d.objects[oid].layerId = id
+          },
+        ),
+      )
+    },
+
+    /* ---------------- 动画 ---------------- */
+
+    createAnimation(name: string, duration = 10): AnimationId {
+      const id = newAnimationId()
+      const anim: Animation = { id, name, duration, loop: false, keyframes: [] }
+      run(
+        command(
+          `新建动画 ${name}`,
+          (d) => {
+            d.animations[id] = clone(anim)
+          },
+          (d) => {
+            delete d.animations[id]
+          },
+        ),
+      )
+      return id
+    },
+
+    getAnimation: (id) => doc.animations[id] ?? null,
+
+    listAnimations: () => Object.values(doc.animations),
+
+    setKeyframe(animationId: AnimationId, kf: Omit<Keyframe, 'id'> & { id?: string }): string {
+      const anim = doc.animations[animationId]
+      if (!anim) throw notFound('animation', animationId)
+      if (!doc.objects[kf.targetId]) throw notFound('object', kf.targetId)
+      const kfId = kf.id ?? `kf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+      const next: Keyframe = {
+        id: kfId,
+        time: kf.time,
+        targetId: kf.targetId,
+        path: kf.path,
+        value: clone(kf.value),
+        easing: kf.easing,
+        ...(kf.bezier ? { bezier: [...kf.bezier] as [number, number, number, number] } : {}),
+      }
+      const had = anim.keyframes.some((k) => k.id === kfId)
+      const prev = had ? clone(anim.keyframes.find((k) => k.id === kfId)!) : null
+
+      run(
+        command(
+          `打关键帧 ${anim.name}`,
+          (d) => {
+            const a = d.animations[animationId]
+            const i = a.keyframes.findIndex((k) => k.id === kfId)
+            if (i >= 0) a.keyframes[i] = clone(next)
+            else a.keyframes.push(clone(next))
+            a.duration = Math.max(a.duration, next.time)
+          },
+          (d) => {
+            const a = d.animations[animationId]
+            const i = a.keyframes.findIndex((k) => k.id === kfId)
+            if (prev) {
+              if (i >= 0) a.keyframes[i] = clone(prev)
+              else a.keyframes.push(clone(prev))
+            } else if (i >= 0) {
+              a.keyframes.splice(i, 1)
+            }
+          },
+        ),
+      )
+      return kfId
+    },
+
+    removeKeyframe(animationId: AnimationId, keyframeId: string): void {
+      const anim = doc.animations[animationId]
+      if (!anim) throw notFound('animation', animationId)
+      const idx = anim.keyframes.findIndex((k) => k.id === keyframeId)
+      if (idx < 0) throw notFound('keyframe', keyframeId)
+      const shot = clone(anim.keyframes[idx])
+      run(
+        command(
+          `删关键帧 ${anim.name}`,
+          (d) => {
+            const a = d.animations[animationId]
+            const i = a.keyframes.findIndex((k) => k.id === keyframeId)
+            if (i >= 0) a.keyframes.splice(i, 1)
+          },
+          (d) => {
+            const a = d.animations[animationId]
+            a.keyframes.splice(Math.min(idx, a.keyframes.length), 0, clone(shot))
+          },
+        ),
+      )
+    },
+
+    updateAnimationDuration(animationId: AnimationId, duration: number): void {
+      const anim = doc.animations[animationId]
+      if (!anim) throw notFound('animation', animationId)
+      if (!(duration > 0)) throw invalidArg('duration must be positive', { duration })
+      const before = anim.duration
+      run(
+        command(
+          `改时长 ${anim.name}`,
+          (d) => {
+            d.animations[animationId].duration = duration
+          },
+          (d) => {
+            d.animations[animationId].duration = before
+          },
+        ),
+      )
+    },
+
+    /* ---------------- 历史 ---------------- */
+
+    undo: () => {
+      const ok = stack.undo(doc)
+      if (ok) {
+        markDirty()
+        emitHistory()
+      }
+      return ok
+    },
+
+    redo: () => {
+      const ok = stack.redo(doc)
+      if (ok) {
+        markDirty()
+        emitHistory()
+      }
+      return ok
+    },
+
+    canUndo: () => stack.canUndo(),
+    canRedo: () => stack.canRedo(),
+    getHistoryState: (): HistoryState => stack.state(),
+
+    transaction(label: string, fn: () => void): void {
+      stack.begin(label)
+      try {
+        fn()
+      } catch (e) {
+        stack.end()
+        throw e
+      }
+      stack.end()
+      markDirty()
+      emitHistory()
+    },
+
+    clearHistory(): void {
+      stack.clear()
+      emitHistory()
+    },
+
+    /* ---------------- 持久化 ---------------- */
+
+    serialize: () => JSON.stringify(doc, null, 2),
+
+    deserialize(json: string): void {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(json)
+      } catch (e) {
+        throw new SceneError('E_SERIALIZE_INVALID', 'invalid json', { reason: (e as Error).message })
+      }
+      if (validateOnLoad) assertDocument(parsed)
+      doc = clone(parsed as SceneDocument)
+      stack.clear()
+      dirty = false
+      bus.emit('document:loaded', { meta: doc.meta })
+      emitHistory()
+    },
+
+    async saveTo(_path: string): Promise<void> {
+      throw new SceneError('E_NOT_IMPLEMENTED', 'file io is not wired yet', { path: _path })
+    },
+
+    async loadFrom(_path: string): Promise<void> {
+      throw new SceneError('E_NOT_IMPLEMENTED', 'file io is not wired yet', { path: _path })
+    },
+
+    /* ---------------- 自动保存 ---------------- */
+
+    startAutoSave(opts?: AutoSaveOptions): () => void {
+      const interval = opts?.intervalMs ?? 120_000
+      if (autoTimer) clearInterval(autoTimer)
+      autoTimer = setInterval(() => {
+        if (!dirty) return
+        snapshot = JSON.stringify(doc)
+      }, interval)
+      // 允许测试里手动推进，不需要真等两分钟
+      return () => {
+        if (autoTimer) clearInterval(autoTimer)
+        autoTimer = null
+      }
+    },
+
+    recoverFromSnapshot(): boolean {
+      if (!snapshot) return false
+      const parsed = JSON.parse(snapshot) as SceneDocument
+      assertDocument(parsed)
+      doc = parsed
+      stack.clear()
+      dirty = true
+      bus.emit('document:loaded', { meta: doc.meta })
+      return true
+    },
+
+    snapshotNow(): void {
+      snapshot = JSON.stringify(doc)
+    },
+
+    /* ---------------- 事件 ---------------- */
+
+    on<K extends SceneEventName>(event: K, cb: (payload: SceneEvents[K]) => void): () => void {
+      return bus.on(event, cb)
+    },
+
+    off<K extends SceneEventName>(event: K, cb: (payload: SceneEvents[K]) => void): void {
+      bus.off(event, cb)
+    },
+  }
+
+  return api
+}
+
+/** 由外部（测试或 B 线）提供的设置补丁，用于替换默认场景设置 */
+export function withSettings(doc: SceneDocument, patch: Partial<SceneSettings>): SceneDocument {
+  const next = clone(doc)
+  next.settings = { ...next.settings, ...patch }
+  return next
+}
