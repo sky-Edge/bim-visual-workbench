@@ -5,10 +5,11 @@
   "type": "module",
   "description": "BIM 可视化工作台 —— 引擎线（C0/C2/C3/C9）",
   "scripts": {
-    "typecheck": "tsc -b packages/core-types packages/scene-core packages/component-lib",
+    "typecheck": "tsc -b packages/core-types packages/scene-core packages/component-lib && tsc -p fixtures/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build:engine": "tsc -b packages/core-types packages/scene-core packages/component-lib"
+    "build:engine": "tsc -b packages/core-types packages/scene-core packages/component-lib",
+    "typecheck:fixtures": "tsc -p fixtures/tsconfig.json"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

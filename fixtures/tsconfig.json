@@ -1,0 +1,30 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "baseUrl": ".",
+    "paths": {
+      "@bimvz/core-types": [
+        "../packages/core-types/src/index.ts"
+      ],
+      "@bimvz/scene-core": [
+        "../packages/scene-core/src/index.ts"
+      ],
+      "@bimvz/viewport": [
+        "../packages/viewport/src/index.ts"
+      ]
+    },
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ]
+  },
+  "include": [
+    "*.ts"
+  ]
+}
