@@ -2,10 +2,9 @@ packages:
   - 'packages/*'
   - 'apps/*'
 
+# pnpm 11 用 allowBuilds 逐包放行构建脚本（旧字段 onlyBuiltDependencies 已不再读取）。
+# esbuild 要跑 postinstall 落平台二进制，vitest 与 vite 都依赖它；
+# electron 要跑 postinstall 下载桌面运行时，否则 pnpm dev 起不来。
 allowBuilds:
-  esbuild: set this to true or false
-
-# esbuild 需要跑 postinstall 下载平台二进制，pnpm 默认拦截；
-# vitest 依赖它，必须放行，否则测试起不来。
-onlyBuiltDependencies:
-  - esbuild
+  esbuild: true
+  electron: true
