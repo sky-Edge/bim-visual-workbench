@@ -14,6 +14,10 @@ export interface SampledState {
   scale?: Vec3
   visible?: boolean
   opacity?: number
+  /** 相机眼睛位置 */
+  eye?: Vec3
+  /** 相机看向的点 */
+  target?: Vec3
   fov?: number
   intensity?: number
 }
@@ -147,6 +151,12 @@ export function sampleAnimation(anim: Animation, time: number): Map<string, Samp
           break
         case 'material.opacity':
           state.opacity = v as number
+          break
+        case 'camera.position':
+          state.eye = v as Vec3
+          break
+        case 'camera.target':
+          state.target = v as Vec3
           break
         case 'camera.fov':
           state.fov = v as number

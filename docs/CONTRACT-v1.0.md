@@ -110,7 +110,23 @@ ID 全是品牌类型（运行时是 string，编译期互不兼容）：`Object
 
 **`Camera`** — `{ id, name, projection, position, target, fov, orthoHeight, near, far }`
 
-**约定：相机对象自身的 `transform` 被忽略，朝向由 `Camera.position/target` 决定。** 对象只是挂载点（为了能在大纲里选、能打关键帧）。
+### 相机取景的权威来源（v1.0 写死）
+
+**唯一真相是 `doc.cameras[id]`，不是对象的 `transform`。**
+
+| 数据 | 谁说了算 | 说明 |
+|---|---|---|
+| 眼睛位置 | `Camera.position`，或被 `camera.position` 关键帧覆盖 | **`SceneObject.transform.position` 一律不参与取景** |
+| 看向的点 | `Camera.target`，或被 `camera.target` 关键帧覆盖 | |
+| 视场角 | `Camera.fov`，或被 `camera.fov` 关键帧覆盖 | |
+| 投影方式 / 近远裁剪 | `Camera.projection / near / far` | 暂不支持动画 |
+
+相机对象存在的意义只有一个：**能被大纲列出、被选中、被当作关键帧宿主**。拖动它的 transform 不会改变视野。
+
+> 为什么不做「transform 与记录同步」：那会出现两个真相源，属性面板改一个、拖拽改另一个，
+> 必然有一天两边不一致，而且撤销栈里会出现互相覆盖的两条命令。宁可少一个入口，也不留这个坑。
+
+B 线的属性面板改机位时，请调 `updateCamera(id, { position, target })`，不要改对象 transform。
 
 **`Light`** — `{ id, name, kind, color, intensity, position, target, range?, groundColor?, castShadow }`，kind ∈ directional | ambient | hemisphere | point
 
@@ -126,7 +142,9 @@ ID 全是品牌类型（运行时是 string，编译期互不兼容）：`Object
 
 `value` 类型：`number | [number,number,number] | [number,number,number,number] | boolean`
 
-`path` ∈ transform.position | transform.rotation | transform.scale | visible | material.opacity | camera.fov | light.intensity
+`path` ∈ transform.position | transform.rotation | transform.scale | visible | material.opacity | **camera.position** | **camera.target** | camera.fov | light.intensity
+
+**相机的 eye / target 走 `camera.position` / `camera.target`，不走 `transform.*`。** 给相机对象打 `transform.position` 不会影响取景（见第六节）。
 
 `easing` ∈ linear | easeIn | easeOut | easeInOut | step | bezier
 

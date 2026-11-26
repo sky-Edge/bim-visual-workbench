@@ -18,6 +18,10 @@ export type AnimatablePath =
   | 'visible'
   | 'material.opacity'
   | 'material.baseColor'
+  /** 相机眼睛位置（世界坐标） */
+  | 'camera.position'
+  /** 相机看向的点（世界坐标） */
+  | 'camera.target'
   | 'camera.fov'
   | 'light.intensity'
 

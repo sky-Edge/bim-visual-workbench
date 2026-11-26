@@ -414,8 +414,18 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       }
       const cam = camObj?.cameraId ? doc.cameras[camObj.cameraId] : undefined
       const camSample = camObj ? sampled?.get(camObj.id) : undefined
-      const eye: [number, number, number] = cam ? [...cam.position] : [60, 35, 60]
-      const target: [number, number, number] = cam ? [...cam.target] : [0, 5, 0]
+      // 眼睛与目标点走关键帧优先级最高：camera.position / camera.target
+      // 相机对象的 transform 不参与取景（契约规定），所以这里不读 o.transform
+      const eye: [number, number, number] = camSample?.eye
+        ? [...camSample.eye]
+        : cam
+          ? [...cam.position]
+          : [60, 35, 60]
+      const target: [number, number, number] = camSample?.target
+        ? [...camSample.target]
+        : cam
+          ? [...cam.target]
+          : [0, 5, 0]
       const near = cam?.near ?? 0.5
       const far = cam?.far ?? 3000
       const fov = camSample?.fov ?? cam?.fov ?? 38
