@@ -701,11 +701,36 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       const rootParent = root.parentId
       const newIds = [...idMap.values()] as ObjectId[]
 
+      // 相机/灯光对象复制时必须连记录一起复制：
+      // 共用一条记录会让改副本等于改原件（拖动一个机位，另一个跟着变）
+      const newCameras: { id: CameraId; rec: Camera }[] = []
+      const newLights: { id: LightId; rec: Light }[] = []
+      for (const c of copies) {
+        if (c.kind === 'camera' && c.cameraId) {
+          const src = doc.cameras[c.cameraId]
+          if (src) {
+            const nid = newCameraId()
+            newCameras.push({ id: nid, rec: { ...clone(src), id: nid, name: `${src.name} 副本` } })
+            c.cameraId = nid
+          }
+        }
+        if (c.kind === 'light' && c.lightId) {
+          const src = doc.lights[c.lightId]
+          if (src) {
+            const nid = newLightId()
+            newLights.push({ id: nid, rec: { ...clone(src), id: nid, name: `${src.name} 副本` } })
+            c.lightId = nid
+          }
+        }
+      }
+
       run(
         command(
           `复制 ${root.name}`,
           (d) => {
             for (const c of copies) d.objects[c.id] = clone(c)
+            for (const nc of newCameras) d.cameras[nc.id] = clone(nc.rec)
+            for (const nl of newLights) d.lights[nl.id] = clone(nl.rec)
             if (rootParent) pushId(d.objects[rootParent].children, newRootId)
             else pushId(d.rootIds, newRootId)
           },
@@ -713,6 +738,8 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
             const slot = slotOf(d, newRootId)
             if (slot) dropId(slot.list, newRootId)
             for (const c of copies) delete d.objects[c.id]
+            for (const nc of newCameras) delete d.cameras[nc.id]
+            for (const nl of newLights) delete d.lights[nl.id]
           },
         ),
       )

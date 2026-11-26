@@ -49,6 +49,46 @@ describe('灯光对象化', () => {
   })
 })
 
+describe('复制与记录', () => {
+  it('复制机位会生成独立的相机记录，改副本不影响原件', () => {
+    const api = createSceneApi(load())
+    const copies = api.duplicateObject(oid('cam-main'))
+    const copy = api.getObject(copies[0])!
+    const orig = api.getObject(oid('cam-main'))!
+    expect(copy.cameraId).toBeTruthy()
+    expect(copy.cameraId).not.toBe(orig.cameraId)
+
+    api.updateCamera(copy.cameraId!, { fov: 99 })
+    expect(api.getCamera(orig.cameraId!)!.fov).not.toBe(99)
+    expect(api.getStats().cameras).toBe(3)
+  })
+
+  it('复制灯光同样独立', () => {
+    const api = createSceneApi(load())
+    const before = api.getStats().lights
+    const copies = api.duplicateObject(oid('obj-light-sun'))
+    const copy = api.getObject(copies[0])!
+    expect(copy.lightId).not.toBe('light-sun')
+    expect(api.getStats().lights).toBe(before + 1)
+    api.updateLight(copy.lightId!, { intensity: 0.1 })
+    expect(api.getLight(oid('light-sun') as never)!.intensity).toBeCloseTo(2.3, 3)
+  })
+
+  it('复制后可整体撤销，记录一起回滚', () => {
+    const api = createSceneApi(load())
+    const cams = api.getStats().cameras
+    const lights = api.getStats().lights
+    api.duplicateObject(oid('cam-main'))
+    api.duplicateObject(oid('obj-light-sun'))
+    expect(api.getStats().cameras).toBe(cams + 1)
+    expect(api.getStats().lights).toBe(lights + 1)
+    api.undo()
+    api.undo()
+    expect(api.getStats().cameras).toBe(cams)
+    expect(api.getStats().lights).toBe(lights)
+  })
+})
+
 describe('删除级联', () => {
   it('删相机对象会带走相机记录，撤销能一起回来', () => {
     const api = createSceneApi(load())

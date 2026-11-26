@@ -13,14 +13,14 @@ const load = (): SceneDocument =>
 const oid = (s: string): ObjectId => s as ObjectId
 
 describe('fixture 装载', () => {
-  it('对象数、机位、关键帧与契约一致', () => {
+  it('对象数、机位、关键帧与契约一致（2 个动画共 5 帧）', () => {
     const api = createSceneApi(load())
     const st = api.getStats()
     expect(st.objects).toBe(24)
     expect(st.meshes).toBe(18)
     expect(st.cameras).toBe(2)
     expect(st.materials).toBe(4)
-    expect(st.keyframes).toBe(3)
+    expect(st.keyframes).toBe(5)
   })
 
   it('根对象顺序固定', () => {

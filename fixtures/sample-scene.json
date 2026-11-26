@@ -471,6 +471,30 @@
           "easing": "linear"
         }
       ]
+    },
+    "anim-dolly": {
+      "id": "anim-dolly",
+      "name": "推镜（相机位置）",
+      "duration": 8,
+      "loop": false,
+      "keyframes": [
+        {
+          "id": "kf-d1",
+          "time": 0,
+          "targetId": "cam-main",
+          "path": "camera.position",
+          "value": [-60, 18, 80],
+          "easing": "easeInOut"
+        },
+        {
+          "id": "kf-d2",
+          "time": 8,
+          "targetId": "cam-main",
+          "path": "camera.position",
+          "value": [-10, 12, 30],
+          "easing": "easeInOut"
+        }
+      ]
     }
   },
   "layers": {
