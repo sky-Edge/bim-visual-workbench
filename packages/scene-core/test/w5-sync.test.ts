@@ -74,37 +74,41 @@ describe('相机/灯光记录名与对象名同步', () => {
 })
 
 describe('时间轴标记', () => {
+  // fixture 的 anim-crane 自带 2 个标记，断言按相对数量走，不写死
   it('加标记、改标记、删标记', () => {
     const api = createSceneApi(load())
     const anim = oid('anim-crane') as AnimationId
+    const before = api.getAnimation(anim)!.markers?.length ?? 0
     const mid = api.setMarker(anim, { time: 2, label: '封锁开始', color: '#E60012' })
-    expect(api.getAnimation(anim)!.markers).toHaveLength(1)
+    expect(api.getAnimation(anim)!.markers).toHaveLength(before + 1)
 
     api.setMarker(anim, { id: mid, time: 3, label: '改过' })
-    expect(api.getAnimation(anim)!.markers![0].label).toBe('改过')
-    expect(api.getAnimation(anim)!.markers![0].time).toBe(3)
+    const edited = api.getAnimation(anim)!.markers!.find((m) => m.id === mid)!
+    expect(edited.label).toBe('改过')
+    expect(edited.time).toBe(3)
 
     api.removeMarker(anim, mid)
-    expect(api.getAnimation(anim)!.markers).toHaveLength(0)
+    expect(api.getAnimation(anim)!.markers).toHaveLength(before)
   })
 
   it('删标记可撤销', () => {
     const api = createSceneApi(load())
     const anim = oid('anim-crane') as AnimationId
+    const before = api.getAnimation(anim)!.markers?.length ?? 0
     const mid = api.setMarker(anim, { time: 2, label: '列车通过' })
     api.removeMarker(anim, mid)
     api.undo()
-    expect(api.getAnimation(anim)!.markers).toHaveLength(1)
+    expect(api.getAnimation(anim)!.markers).toHaveLength(before + 1)
   })
 
   it('标记进得了序列化', () => {
     const api = createSceneApi(load())
     const anim = oid('anim-crane') as AnimationId
-    api.setMarker(anim, { time: 5, label: '落梁' })
+    const mid = api.setMarker(anim, { time: 5, label: '落梁' })
     const text = api.serialize()
     const reopened = createSceneApi()
     reopened.deserialize(text)
-    expect(reopened.getAnimation(anim)!.markers![0].label).toBe('落梁')
+    expect(reopened.getAnimation(anim)!.markers!.find((m) => m.id === mid)!.label).toBe('落梁')
   })
 })
 
