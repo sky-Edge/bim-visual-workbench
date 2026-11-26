@@ -189,8 +189,17 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
     return errs.length ? errs[0] : null
   }
 
+  /**
+   * 文档版本号：任何写操作 +1。
+   * buildFrameState 用它判断 items 能不能复用 —— 拖相机时场景没动，
+   * 2 万构件重算一遍矩阵要 50ms，缓存命中后只剩算相机矩阵的几微秒。
+   */
+  let docRevision = 0
+  let itemsCache: { rev: number; animKey: string | null; items: RenderItem[] } | null = null
+
   const markDirty = (): void => {
     dirty = true
+    docRevision++
     doc.meta.updatedAt = Date.now()
     bus.emit('document:dirty', { dirty: true })
   }
@@ -391,20 +400,28 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       const sampled = anim ? sampleAnimation(anim, time) : null
 
       // 1) 可见 mesh：自身 + 祖先 + 图层，三级都满足才进列表
-      const items: RenderItem[] = []
-      for (const o of Object.values(doc.objects)) {
-        if (o.kind !== 'mesh') continue
-        if (!isObjectVisible(o.id)) continue
-        const s = sampled?.get(o.id)
-        if (s?.visible === false) continue
-        items.push({
-          objectId: o.id,
-          matrix: worldMatrixWith(o.id, sampled),
-          geometryKey: o.id,
-          materialKey: o.materialId ?? doc.settings.defaultMaterialId ?? null,
-          castShadow: true,
-          receiveShadow: true,
-        })
+      //    没有动画且文档没变时直接复用上次的 items —— 拖相机是最高频操作
+      const animKey = opts.animationId ? `${opts.animationId}@${time}` : null
+      let items: RenderItem[]
+      if (itemsCache && itemsCache.rev === docRevision && itemsCache.animKey === animKey) {
+        items = itemsCache.items
+      } else {
+        items = []
+        for (const o of Object.values(doc.objects)) {
+          if (o.kind !== 'mesh') continue
+          if (!isObjectVisible(o.id)) continue
+          const st = sampled?.get(o.id)
+          if (st?.visible === false) continue
+          items.push({
+            objectId: o.id,
+            matrix: worldMatrixWith(o.id, sampled),
+            geometryKey: o.id,
+            materialKey: o.materialId ?? doc.settings.defaultMaterialId ?? null,
+            castShadow: true,
+            receiveShadow: true,
+          })
+        }
+        itemsCache = { rev: docRevision, animKey, items }
       }
 
       // 2) 相机：优先指定对象，否则取第一个相机对象；朝向由 Camera 记录决定
@@ -1252,6 +1269,8 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       doc = clone(parsed as SceneDocument)
       stack.clear()
       geoCache.clear()
+      itemsCache = null
+      docRevision++
       dirty = false
       bus.emit('document:loaded', { meta: doc.meta })
       emitHistory()
