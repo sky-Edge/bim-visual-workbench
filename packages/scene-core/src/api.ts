@@ -1,8 +1,14 @@
 /**
- * sceneApi 的内存实现。
+ * sceneApi 实现。
  *
- * 第一周只做内存：serialize / deserialize / snapshot 可用，
- * saveTo / loadFrom 未接文件系统，调用会抛 E_NOT_IMPLEMENTED（第二周接 Electron 主进程）。
+ * 持久化已接文件系统：saveTo / loadFrom / recoverFromDisk 走注入的 FileIo
+ * （主进程用 @bimvz/scene-core/node-io，渲染进程自己实现）。未注入时抛 E_NOT_IMPLEMENTED。
+ *
+ * 相机与灯光都是场景对象：createCamera / createLight 同时建对象，
+ * deleteObject 级联删记录，buildFrameState 按对象可见性过滤灯光。
+ *
+ * 动画采样在这里做：buildFrameState 收到 time + animationId 会算出覆盖后的矩阵，
+ * 时间轴只负责给时间。
  */
 
 import {

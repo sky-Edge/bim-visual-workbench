@@ -1,8 +1,9 @@
-# BIM 可视化工作台 · 已重置
+# BIM 可视化工作台
 
-2026-11-25 推翻重建，代码全部清空。
+轻量三维场景编辑器（有 3ds Max 的骨架，没有它的花活）。Electron + React + Three.js，
+内核与插件分离，契约冻结在 `docs/CONTRACT-v1.0.md`。
 
-## 为什么推倒
+## 为什么推倒重来
 
 做到 v0.11 时，三条线在并行：图纸翻模、画面渲染、场景编辑。
 每条都做到一半，功能堆得多，但单独拿出去一样都不完整。
@@ -48,5 +49,5 @@ pnpm test
 
 - **包管理器统一 pnpm**（版本见根 `package.json` 的 `packageManager`）。npm 的 lock 与 `workspaces` 字段已移除。
 - 包内引用同仓依赖一律写 `workspace:*`，不要写版本号 —— 写版本号 pnpm 会去 registry 找，直接报 404。
-- `pnpm-workspace.yaml` 里 `onlyBuiltDependencies` 必须包含 `esbuild`：pnpm 默认拦截依赖的 postinstall，esbuild 拿不到平台二进制，vitest 就起不来。
+- `pnpm-workspace.yaml` 里 `allowBuilds` 要放行 `esbuild` 和 `electron`：pnpm 11 默认拦截依赖的 postinstall，esbuild 拿不到平台二进制 vitest 就起不来，electron 不跑 postinstall 则 `pnpm dev` 起不了窗口。（旧字段 `onlyBuiltDependencies` 已不被 pnpm 11 读取。）
 - 引擎线（`core-types` / `scene-core` / `component-lib` / `ext-host` / `fixtures`）由 A 线负责；`viewport` / `panels` / `timeline` / `render-export` / `annotate` / `apps` 由 B 线负责，跨线改动走变更单。
