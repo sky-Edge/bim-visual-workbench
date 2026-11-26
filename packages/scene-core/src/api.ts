@@ -265,15 +265,20 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
     return m
   }
 
-  /** 灯光按「灯光对象」收：对象隐藏、图层隐藏、父级隐藏都不发光 */
-  const collectLights = (): Light[] => {
+  /**
+   * 灯光按「灯光对象」收：对象隐藏、图层隐藏、父级隐藏都不发光。
+   * 关键帧打了 light.intensity 时用采样值覆盖 —— 返回副本，不动 doc.lights。
+   */
+  const collectLights = (sampled: Map<string, SampledState> | null): Light[] => {
     const objs = Object.values(doc.objects).filter((o) => o.kind === 'light')
     if (!objs.length) return Object.values(doc.lights) // 老文档没有灯光对象，退回全量
     const out: Light[] = []
     for (const o of objs) {
       if (!isObjectVisible(o.id)) continue
       const l = o.lightId ? doc.lights[o.lightId] : undefined
-      if (l) out.push(l)
+      if (!l) continue
+      const s = sampled?.get(o.id)
+      out.push(s?.intensity !== undefined ? { ...l, intensity: s.intensity } : l)
     }
     return out
   }
@@ -475,7 +480,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
           orthoHeight,
           projection,
         },
-        lights: collectLights(),
+        lights: collectLights(sampled),
         atmosphere: atmo,
         materials,
         defaultMaterialId: doc.settings.defaultMaterialId,
@@ -1198,6 +1203,8 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       }
       const had = anim.keyframes.some((k) => k.id === kfId)
       const prev = had ? clone(anim.keyframes.find((k) => k.id === kfId)!) : null
+      // 关键帧可能把时长顶大；撤销要把时长一起还原，否则越撤销越长
+      const durationBefore = anim.duration
 
       run(
         command(
@@ -1218,6 +1225,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
             } else if (i >= 0) {
               a.keyframes.splice(i, 1)
             }
+            a.duration = durationBefore
           },
         ),
       )

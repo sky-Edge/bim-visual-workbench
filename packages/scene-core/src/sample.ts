@@ -85,8 +85,9 @@ type Value = Keyframe['value']
 function interp(a: Value, b: Value, t: number, easing: Easing, bezier?: [number, number, number, number]): Value {
   const k = ease(easing, t, bezier)
   if (typeof a === 'boolean' || typeof b === 'boolean') {
-    // 布尔按 step 处理：过了中点才翻转
-    return (a as boolean) ? k < 1 : k >= 1
+    // 布尔按 step 处理：保持起点值，到本段末端才跳到终点值。
+    // 单帧（prev === next）时 k 必为 1，取到的就是这一帧自己的值。
+    return k >= 1 ? Boolean(b) : Boolean(a)
   }
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length === 4 && b.length === 4) return slerp(a as unknown as Quat, b as unknown as Quat, k)
