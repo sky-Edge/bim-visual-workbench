@@ -845,6 +845,13 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       const mat = requireMaterial(id)
       const users = Object.values(doc.objects).filter((o) => o.materialId === id).map((o) => o.id)
       const snapshotMat = clone(mat)
+      const wasDefault = doc.settings.defaultMaterialId === id
+      // 删掉默认材质时自动顶一个上去：否则 defaultMaterialId 会悬空，
+      // 新对象拿不到材质、帧里的 materials 表也缺这一项
+      const fallback = wasDefault
+        ? (Object.keys(doc.materials).find((k) => k !== id) as MaterialId | undefined) ?? null
+        : null
+
       run(
         command(
           `删除材质 ${mat.name}`,
@@ -853,12 +860,14 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
             for (const oid of users) {
               if (d.objects[oid]) delete d.objects[oid].materialId
             }
+            if (wasDefault) d.settings.defaultMaterialId = fallback
           },
           (d) => {
             d.materials[id] = clone(snapshotMat)
             for (const oid of users) {
               if (d.objects[oid]) d.objects[oid].materialId = id
             }
+            if (wasDefault) d.settings.defaultMaterialId = id
           },
         ),
       )
@@ -930,14 +939,23 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       const before = clone(doc.cameras[id] ?? (null as unknown as Camera))
       if (!before) throw notFound('camera', id)
       const after = { ...clone(before), ...clone(patch) } as Camera
+      // 记录名是权威：改了就同步到挂它的对象，避免大纲和属性面板显示两个名字
+      const owner = Object.values(doc.objects).find((o) => o.kind === 'camera' && o.cameraId === id)
+      const ownerNameBefore = owner?.name
+      const nameChanged = after.name !== before.name
+
       run(
         command(
           `修改机位 ${before.name}`,
           (d) => {
             d.cameras[id] = clone(after)
+            if (nameChanged && owner && d.objects[owner.id]) d.objects[owner.id].name = after.name
           },
           (d) => {
             d.cameras[id] = clone(before)
+            if (nameChanged && owner && ownerNameBefore !== undefined && d.objects[owner.id]) {
+              d.objects[owner.id].name = ownerNameBefore
+            }
           },
         ),
       )
@@ -1017,14 +1035,21 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       const before = doc.lights[id] ? clone(doc.lights[id]) : null
       if (!before) throw notFound('light', id)
       const after = { ...clone(before), ...clone(patch) } as Light
+      const owner = Object.values(doc.objects).find((o) => o.kind === 'light' && o.lightId === id)
+      const ownerNameBefore = owner?.name
+      const nameChanged = after.name !== before.name
       run(
         command(
           `修改灯光 ${before.name}`,
           (d) => {
             d.lights[id] = clone(after)
+            if (nameChanged && owner && d.objects[owner.id]) d.objects[owner.id].name = after.name
           },
           (d) => {
             d.lights[id] = clone(before)
+            if (nameChanged && owner && ownerNameBefore !== undefined && d.objects[owner.id]) {
+              d.objects[owner.id].name = ownerNameBefore
+            }
           },
         ),
       )
@@ -1234,6 +1259,67 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
           },
           (d) => {
             d.animations[animationId].duration = before
+          },
+        ),
+      )
+    },
+
+    setMarker(animationId, marker) {
+      const anim = doc.animations[animationId]
+      if (!anim) throw notFound('animation', animationId)
+      const id = marker.id ?? `mk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+      const next = {
+        id,
+        time: marker.time,
+        label: marker.label,
+        ...(marker.color ? { color: marker.color } : {}),
+      }
+      const prev = anim.markers?.find((m) => m.id === id) ?? null
+      run(
+        command(
+          `加标记 ${marker.label}`,
+          (d) => {
+            const a = d.animations[animationId]
+            a.markers = a.markers ?? []
+            const i = a.markers.findIndex((m) => m.id === id)
+            if (i >= 0) a.markers[i] = { ...next }
+            else a.markers.push({ ...next })
+          },
+          (d) => {
+            const a = d.animations[animationId]
+            a.markers = a.markers ?? []
+            const i = a.markers.findIndex((m) => m.id === id)
+            if (prev) {
+              if (i >= 0) a.markers[i] = { ...prev }
+              else a.markers.push({ ...prev })
+            } else if (i >= 0) {
+              a.markers.splice(i, 1)
+            }
+          },
+        ),
+      )
+      return id
+    },
+
+    removeMarker(animationId, markerId) {
+      const anim = doc.animations[animationId]
+      if (!anim) throw notFound('animation', animationId)
+      const idx = (anim.markers ?? []).findIndex((m) => m.id === markerId)
+      if (idx < 0) throw notFound('marker', markerId)
+      const shot = { ...anim.markers![idx] }
+      run(
+        command(
+          `删标记 ${shot.label}`,
+          (d) => {
+            const a = d.animations[animationId]
+            if (!a.markers) return
+            const i = a.markers.findIndex((m) => m.id === markerId)
+            if (i >= 0) a.markers.splice(i, 1)
+          },
+          (d) => {
+            const a = d.animations[animationId]
+            a.markers = a.markers ?? []
+            a.markers.splice(Math.min(idx, a.markers.length), 0, { ...shot })
           },
         ),
       )

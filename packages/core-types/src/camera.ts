@@ -66,6 +66,9 @@ export const LIGHT_DEFAULTS: Omit<Light, 'id' | 'name' | 'kind'> = {
  * B 线的界面只出「晴天 / 多云 / 阴 / 黄昏 / 夜景 / 白模 / 线框 / 蓝图」这几个词，
  * 具体数值在这里由 A 线或模板库给。
  */
+/** 技术表达模式：白模 / 线框 / 蓝图各是一种渲染方式，不是一个布尔能表达的 */
+export type RenderMode = 'pbr' | 'white' | 'wireframe' | 'blueprint'
+
 export interface AtmosphereState {
   id: string
   /** 天空顶部颜色 */
@@ -83,6 +86,8 @@ export interface AtmosphereState {
   /** 雾：起点、终点距离（米）；null 表示无雾 */
   fog: { color: ColorRGB; near: number; far: number } | null
   exposure: number
-  /** 技术表达模式：白模/线框/蓝图不套调色 */
+  /** 旧字段：true 表示不是 PBR。保留兼容，判断请用 renderMode */
   technical: boolean
+  /** 渲染模式；缺省按 technical 推断（false→pbr，true→white） */
+  renderMode?: RenderMode
 }

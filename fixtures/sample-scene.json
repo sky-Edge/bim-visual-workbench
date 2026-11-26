@@ -470,6 +470,10 @@
           "value": [62.5, 9.5, 0],
           "easing": "linear"
         }
+      ],
+      "markers": [
+        { "id": "mk-1", "time": 0, "label": "封锁命令下达", "color": "#E60012" },
+        { "id": "mk-2", "time": 6, "label": "落梁就位", "color": "#005BAC" }
       ]
     },
     "anim-dolly": {

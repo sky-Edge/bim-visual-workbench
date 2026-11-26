@@ -42,6 +42,7 @@ export const DEFAULT_ATMOSPHERE: AtmosphereState = {
   fog: { color: [0.62, 0.7, 0.78], near: 520, far: 2400 },
   exposure: 1.06,
   technical: false,
+  renderMode: 'pbr',
 }
 
 export const SCENE_SETTINGS_DEFAULTS: SceneSettings = {

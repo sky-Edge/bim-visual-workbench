@@ -132,7 +132,9 @@ B 线的属性面板改机位时，请调 `updateCamera(id, { position, target }
 
 **灯光按对象收**：`buildFrameState().lights` 只包含「可见 + 祖先可见 + 图层可见」的灯光对象。老文档没有灯光对象时退回全量 `doc.lights`。
 
-**`AtmosphereState`** — `{ id, skyTop, skyHorizon, skyGround, sunDir, sunColor, sunIntensity, ambientIntensity, fog, exposure, technical }`
+**`AtmosphereState`** — `{ id, skyTop, skyHorizon, skyGround, sunDir, sunColor, sunIntensity, ambientIntensity, fog, exposure, technical, renderMode? }`
+
+`renderMode` ∈ `pbr | white | wireframe | blueprint`，**判断技术模式请用它，不要用 `id`**。`technical` 是旧字段，仅为兼容保留（`false` → `pbr`，`true` → `white`）。
 
 ---
 
@@ -148,7 +150,9 @@ B 线的属性面板改机位时，请调 `updateCamera(id, { position, target }
 
 `easing` ∈ linear | easeIn | easeOut | easeInOut | step | bezier
 
-**`Animation`** — `{ id, name, duration, loop, keyframes }`
+**`Animation`** — `{ id, name, duration, loop, keyframes, markers? }`
+
+`markers` 是时间轴标记（事件的文字锚点），**不参与采样**：`{ id, time, label, color? }`。通过 `setMarker` / `removeMarker` 增删，走命令栈。
 
 > **动画归属（v1.0 写死）：采样在引擎。** 时间轴界面只给 `time`，插值、缓动、四元数球面插值全在 `buildFrameState` 内部完成。离线渲染与预览走同一套采样。
 
@@ -189,13 +193,17 @@ B 线的属性面板改机位时，请调 `updateCamera(id, { position, target }
 | **灯光** | `createLight` `getLight` `updateLight` `deleteLight` |
 | **氛围** | `getAtmosphere` `setAtmosphere` |
 | **图层** | `createLayer` `listLayers` `updateLayer` `deleteLayer` |
-| **动画** | `createAnimation` `getAnimation` `listAnimations` `setKeyframe` `removeKeyframe` `updateAnimationDuration` |
+| **动画** | `createAnimation` `getAnimation` `listAnimations` `setKeyframe` `removeKeyframe` `updateAnimationDuration` `setMarker` `removeMarker` |
 | **历史** | `undo` `redo` `canUndo` `canRedo` `getHistoryState` `transaction` `clearHistory` |
 | **持久化** | `serialize` `deserialize` `saveTo` `loadFrom` |
 | **自动保存** | `startAutoSave` `recoverFromSnapshot` `recoverFromDisk` `snapshotNow` |
 | **事件** | `on` `off` |
 
-**契约约束**：`createCamera` / `createLight` 会同时建出对应的 `SceneObject`；`deleteObject` 删相机/灯光对象时级联删 `cameras` / `lights` 记录。这两条都在撤销栈里。
+**契约约束**：
+
+- `createCamera` / `createLight` 会同时建出对应的 `SceneObject`；`deleteObject` 删相机/灯光对象时级联删记录；`duplicateObject` 复制相机/灯光对象时**连记录一起复制**（新记录名加「副本」）。三条都在撤销栈里。
+- **记录名是权威**：`updateCamera({ name })` / `updateLight({ name })` 会同步到挂它的对象名，撤销一起回滚。反向（改对象名）**不同步记录** —— 要改名请改记录。
+- **`deleteMaterial` 删掉默认材质时自动顶替**：`settings.defaultMaterialId` 切到剩余第一个材质，没有剩余则置 `null`。不会留下悬空 id。
 
 ---
 

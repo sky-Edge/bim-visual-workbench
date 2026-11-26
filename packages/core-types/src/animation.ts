@@ -38,6 +38,16 @@ export interface Keyframe {
   bezier?: [number, number, number, number]
 }
 
+/** 时间轴标记：只用来标注事件（封锁开始、列车通过），不参与采样 */
+export interface AnimationMarker {
+  id: string
+  /** 秒 */
+  time: number
+  label: string
+  /** 十六进制色，如 #E60012；不填由界面决定 */
+  color?: string
+}
+
 export interface Animation {
   id: AnimationId
   name: string
@@ -46,6 +56,8 @@ export interface Animation {
   /** 是否循环 */
   loop: boolean
   keyframes: Keyframe[]
+  /** 时间轴标记；可选，老文档没有 */
+  markers?: AnimationMarker[]
 }
 
 export const ANIMATION_DEFAULTS: Omit<Animation, 'id' | 'name'> = {

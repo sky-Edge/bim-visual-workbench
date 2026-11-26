@@ -7,7 +7,7 @@
  * 3. 错误一律抛 SceneError，带 code / message / detail，不含界面文案。
  */
 
-import type { Animation, Keyframe } from './animation.js'
+import type { Animation, AnimationMarker, Keyframe } from './animation.js'
 import type { Camera, Light } from './camera.js'
 import type { ComponentRef } from './component.js'
 import type { SceneDocument, SceneMeta, SceneStats } from './document.js'
@@ -203,6 +203,9 @@ export interface SceneApi {
   setKeyframe(animationId: AnimationId, keyframe: Omit<Keyframe, 'id'> & { id?: string }): string
   removeKeyframe(animationId: AnimationId, keyframeId: string): void
   updateAnimationDuration(animationId: AnimationId, duration: number): void
+  /** 加/改时间轴标记；返回标记 id */
+  setMarker(animationId: AnimationId, marker: Omit<AnimationMarker, 'id'> & { id?: string }): string
+  removeMarker(animationId: AnimationId, markerId: string): void
 
   /* ---------------- 历史 ---------------- */
 
