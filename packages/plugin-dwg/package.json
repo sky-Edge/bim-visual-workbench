@@ -1,0 +1,21 @@
+{
+  "name": "@bimvz/plugin-dwg",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "A1 插件：dwg/dxf 图纸翻模 —— 读图、认图层、轮廓挤出成体量",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@node-projects/acad-ts": "^3.9.0",
+    "@bimvz/core-types": "workspace:*",
+    "@bimvz/scene-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5"
+  },
+  "files": ["src"]
+}
