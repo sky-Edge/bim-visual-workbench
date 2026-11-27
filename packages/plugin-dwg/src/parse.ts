@@ -149,7 +149,15 @@ export interface DrawingInput {
 export async function readDrawing(input: DrawingInput, onStage?: ParseStage): Promise<Drawing> {
   const t0 = performance.now()
   onStage?.('读取文件', 0.02)
-  const buf = input.data instanceof Uint8Array ? input.data.buffer.slice(input.data.byteOffset, input.data.byteOffset + input.data.byteLength) : input.data
+  // 统一成独立的 ArrayBuffer：Uint8Array 的 buffer 可能是 SharedArrayBuffer，
+  // 解析库只认 ArrayBuffer，拷一份最省心（文件就几百 KB）
+  let buf: ArrayBuffer
+  if (input.data instanceof Uint8Array) {
+    buf = new ArrayBuffer(input.data.byteLength)
+    new Uint8Array(buf).set(input.data)
+  } else {
+    buf = input.data
+  }
   const file = { name: input.name, size: buf.byteLength }
   const head = new Uint8Array(buf.slice(0, 6))
   const magic = String.fromCharCode(...head)
