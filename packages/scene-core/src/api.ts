@@ -157,6 +157,9 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
    */
   const geoCache = new Map<string, { key: string; geo: GeometryData | null }>()
 
+  /** 导入几何的运行时仓库：文档只存键，几何本体在这里 */
+  const importedGeos = new Map<string, GeometryData>()
+
   /** 参数键：键排序后再拼，避免 {a,b} 和 {b,a} 被当成两组 */
   const paramKey = (c: ComponentRef): string => {
     const ks = Object.keys(c.params).sort()
@@ -337,7 +340,11 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
           const q = filter.nameContains.toLowerCase()
           list = list.filter((o) => o.name.toLowerCase().includes(q))
         }
-        if (filter.visibleOnly) list = list.filter((o) => o.visible)
+        if (filter.visibleOnly) {
+          // 与 buildFrameState 同口径：自身 + 祖先 + 图层都可见才算可见
+          const cache = new Map<string, boolean>()
+          list = list.filter((o) => isObjectVisible(o.id, cache))
+        }
       }
       return list
     },
@@ -375,6 +382,8 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
     getGeometry(id): GeometryData | null {
       const o = doc.objects[id]
       if (!o) throw notFound('object', id)
+      // 导入物：按键从运行时仓库取，不走参数化生成
+      if (o.importedGeometryKey) return importedGeos.get(o.importedGeometryKey) ?? null
       if (!o.component) return null
       if (!isRegisteredKind(o.component.kind)) return null
 
@@ -547,7 +556,12 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
     },
 
     updateObject(id: ObjectId, patch: ObjectPatch): void {
-      const before = clone(requireObject(id))
+      const cur = requireObject(id)
+      // 锁定对象不允许改；唯一例外是这次就是来解锁的
+      if (cur.locked && patch.locked !== false) {
+        throw new SceneError('E_LOCKED', 'object is locked', { id })
+      }
+      const before = clone(cur)
       const after = clone(before)
 
       if (patch.name !== undefined) after.name = patch.name
@@ -767,6 +781,14 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
           },
         ),
       )
+    },
+
+    registerImportedGeometry(key: string, data: GeometryData): void {
+      importedGeos.set(key, data)
+    },
+
+    releaseImportedGeometry(key: string): void {
+      importedGeos.delete(key)
     },
 
     /* ---------------- 批量 ---------------- */

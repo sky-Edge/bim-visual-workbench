@@ -146,6 +146,13 @@ export interface SceneApi {
    * 第一周没有 C3，参数化构件返回 null。
    */
   getGeometry(id: ObjectId): GeometryData | null
+  /**
+   * 把外部几何（导入的 glb/obj 转换结果）挂到某个键上，对象的 importedGeometryKey 指向它。
+   * 几何是运行时资源，不属于文档，不进撤销栈。
+   */
+  registerImportedGeometry(key: string, data: GeometryData): void
+  /** 释放；有对象还在引用时不会报错，只是取不到几何 */
+  releaseImportedGeometry(key: string): void
 
   /* ---------------- 对象：写 ---------------- */
 
