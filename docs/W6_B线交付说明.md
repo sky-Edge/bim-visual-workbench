@@ -70,7 +70,7 @@ C6 时间轴完整版已接入工作台：多动画切换、按对象/属性的�
 - 点菱形选中，右侧显示对象名、属性、时间、缓动、关键值；
 - 时间、值、缓动可改，立即 `setKeyframe` 覆盖同 `id`；
 - 支持删除；Ctrl+Z 恢复；
-- 值类型自适应：数值单输入、三维向量三格、四元数四格、布尔下拉；本轮对象显隐轨暂未开放，原因见“已知限制”。
+- 值类型自适应：数值单输入、三维向量三格、四元数四格、布尔下拉；对象显隐轨已于 2026-11-27 开放（A 修复布尔端点后）。
 
 验证：
 
@@ -108,7 +108,7 @@ C6 时间轴完整版已接入工作台：多动画切换、按对象/属性的�
 - 保留原 0.5× / 1× / 2× 播放，时间只推进 store，A 按 `currentTime + activeAnimationId` 采样；
 - 轨道含相机时，抽屉顶部出现「机位预览 / 退出机位」，一键进入对应机位；
 - 进入机位后播放，视口取景跟着 `camera.position` 关键帧走；`anim-dolly` 6s 帧采样位置 `[-16.25,12.75,36.25]`，与画面一致；
-- 灯光关键帧可编辑、持久化，但预览亮度受 A 当前 `buildFrameState` 限制，见下节。
+- 灯光关键帧可编辑、持久化；A 已于 2026-11-27 修复灯光强度采样，预览亮度按关键帧生效（实测 2s=2.5）。
 
 ### 7. 动画时长
 
@@ -140,15 +140,31 @@ C6 时间轴完整版已接入工作台：多动画切换、按对象/属性的�
 ## 六、测试与类型
 
 - `pnpm test`：17 文件通过 + 1 skipped，197 passed + 1 skipped；其中 `packages/timeline/test/timeline.test.ts` 17 条（新增标记时间、相邻关键帧、轨道分组 4 条）。
+- 2026-11-27 收口复跑（含 W7）：19 文件通过 + 1 skipped，210 passed + 1 skipped。
 - `pnpm typecheck`：根 0。
 - `pnpm --filter @bimvz/desktop typecheck`：0。
 
-## 七、已知限制与 A 待修
+## 七、A 线回复与收口（2026-11-27）
 
-1. **灯光强度预览不生效（P0）**：A 的 `buildFrameState` 返回 `lights: collectLights()`，没有读取 `sampled` 的 `light.intensity`。C6 能写入/编辑/保存灯光关键帧，但视口和离屏出图仍按灯光记录值；动画含灯光轨时抽屉标题会显示「灯光预览待 A」。验证：`light-sun` 在 0s 设 1、4s 设 4，2s 的 `frame.lights` 仍为 2.3。需要 A 在 `buildFrameState` 合成灯光时用采样值覆盖强度；B 不改 A。
-2. **布尔关键帧端点插值（P1）**：A 的 `interp` 对 boolean 使用 `a ? k < 1 : k >= 1`，单帧 `false` 在时间等于该帧时会被采样成 `true`。因此 C6 暂不开放对象“显隐”属性，等 A 修复后再加入属性下拉。
-3. **新键初值策略**：对象的位置/旋转/缩放和相机看向点取记录值；相机位置/视场角已改为取当前帧采样值。已有对象动画时，建议在起始帧打键或手动校正值。
-4. `setKeyframe` 在时间超过 duration 时会扩大 duration，但撤销分支没有恢复 duration；C6 UI 把时间夹在 duration 内，不触发该边界。
+A 线已在 `A线同步_20261126_W6回复.md` 回复：P0 / P1 / P2 全部修复，提交 `ceab310 fix: B 线 W6 提的三个问题`。B 线本轮完成以下收口。
+
+### 已修复并验证
+
+1. **灯光强度采样 P0**：`collectLights(sampled)` 已按灯光对象 id 覆盖 `intensity`，返回副本不改 `doc.lights`。实测 `obj-light-sun` 在 0s=1、4s=4 线性插值，`buildFrameState` 2s 取到 `2.5`（原记录值 2.3）。
+2. **布尔端点采样 P1**：`sample.ts` 改为 `k >= 1 ? Boolean(b) : Boolean(a)`。实测两帧 `0s=true / 4s=false` 时：0s 显示、2s 显示、4s 隐藏；单帧 `2s=false` 时 2s/3s 都隐藏。
+3. **`setKeyframe` 时长回滚 P2**：A 已补 `durationBefore` 快照，undo 会恢复 duration。
+
+### B 线同步动作
+
+- `TimelineEditor.tsx` 已删除抽屉标题的「灯光预览待 A」告警，并移除对应 `tl-warn` 样式。
+- `timeline-model.ts` 已给 `mesh` 对象开放 `visible` 属性；分组/相机/灯光不暴露，因为当前 frame 只把 `sampled.visible` 作用于 mesh。
+- 新增截图 `docs/W6_显隐轨_已开放.png`：`girder-1` 在 2s 打「显隐」关键帧并设为「隐藏」，抽屉标题无告警，检查器显示布尔下拉。
+- 当前全量 `pnpm test`：19 文件通过 + 1 skipped，210 passed + 1 skipped；桌面 typecheck 0。
+
+### 剩余限制
+
+1. **新键初值策略**：对象的位置/旋转/缩放和相机看向点取记录值；相机位置/视场角取当前帧采样值。已有对象动画时，建议在起始帧打键或手动校正值。
+2. **`setKeyframe` 时间夹取**：A 已能回滚 duration，但 C6 UI 仍把关键帧时间限制在 `[0, duration]`，避免把动画拖长；这是交互选择，不是阻塞项。
 
 ## 八、截图
 
@@ -156,3 +172,4 @@ C6 时间轴完整版已接入工作台：多动画切换、按对象/属性的�
 - `docs/W6_关键帧编辑截图.png`：选中关键帧后的时间、缓动、值编辑
 - `docs/W6_相机动画预览截图.png`：`anim-dolly` 6s 机位预览
 - `docs/W6_标记编辑截图.png`：标记标签/时间/颜色/删除
+- `docs/W6_显隐轨_已开放.png`：显隐关键帧 + 布尔检查器，标题无 A 告警
