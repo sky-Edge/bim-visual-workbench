@@ -39,11 +39,26 @@ D:/app/bim开发_归档_v0.11_20261125.tar.gz   47 MB
 
 契约已冻结：`docs/CONTRACT-v1.0.md`。
 
+## 怎么打开
+
+双击根目录的 **`启动.bat`**。第一次会自动构建，之后直接开窗口。
+
+打不开或者想看日志，双击 **`启动-调试.bat`**，那个窗口不会关，报错留在上面。
+
+命令行方式：
+
 ```bash
 pnpm install
 pnpm typecheck   # 含 fixtures 的跨线接口校验
 pnpm test
+pnpm --filter @bimvz/desktop dev
 ```
+
+## 一个环境坑
+
+如果窗口没出来、只看到一个后台进程，检查环境变量 **`ELECTRON_RUN_AS_NODE`**。
+它一旦被设成 `1`，Electron 就以 Node 模式跑，永远不弹窗口。
+`启动.bat` 里已经 `set ELECTRON_RUN_AS_NODE=` 清掉了；手动跑命令的话要自己清。
 
 ## 工程约定（跨线）
 
