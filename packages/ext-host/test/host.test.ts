@@ -151,4 +151,22 @@ describe('装卸载', () => {
     expect(logs[0].message).toBe('装载完成')
     expect(host.drainLogs()).toHaveLength(0)
   })
+
+  it('runCommand 执行插件注册的命令并返回结果', () => {
+    const host = new PluginHost(createSceneApi(load()))
+    host.install(
+      baseManifest({ contributes: { commands: [{ id: 'demo.hello', title: '打招呼' }] } }),
+      () => ({
+        commands: { 'demo.hello': () => 'hi' },
+      }),
+    )
+    expect(host.runCommand('com.bimvz.demo', 'demo.hello')).toBe('hi')
+  })
+
+  it('runCommand 对未注册命令与未装载插件抛错', () => {
+    const host = new PluginHost(createSceneApi(load()))
+    host.install(baseManifest(), () => undefined)
+    expect(() => host.runCommand('com.bimvz.demo', 'nope')).toThrow(/command not found/)
+    expect(() => host.runCommand('com.bimvz.missing', 'x')).toThrow(/not installed/)
+  })
 })

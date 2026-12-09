@@ -32,6 +32,8 @@ export interface DrawShape {
   fromHatch?: boolean
   /** 由多段线/直线端点自动串接闭合（推定轮廓） */
   fromChain?: boolean
+  /** 内部孔洞轮廓（如空心涵洞、带内孔承台） */
+  holes?: Pt[][]
 }
 
 /** 未闭合的折线/直线，用于串接成环或列为问题 */

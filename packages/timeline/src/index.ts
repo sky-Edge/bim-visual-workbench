@@ -120,3 +120,5 @@ export function groupKeyframesByPath<T extends { targetId: string; path: string 
   }
   return groups
 }
+
+export * from './clips'

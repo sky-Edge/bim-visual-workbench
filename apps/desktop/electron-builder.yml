@@ -1,0 +1,50 @@
+appId: com.bimvz.desktop
+productName: BIM可视化工作台
+copyright: Copyright © 2026 BIM 可视化工作台
+
+directories:
+  output: ../../release
+  buildResources: build
+
+electronDist: node_modules/electron/dist
+
+asar: true
+asarUnpack:
+  - "node_modules/ffmpeg-static/**/*"
+
+files:
+  - "out/**/*"
+  - "package.json"
+  - "!src/**"
+  - "!tsconfig*.json"
+  - "!electron.vite.config.*"
+
+extraResources:
+  - from: "../../plugins"
+    to: "plugins"
+
+fileAssociations:
+  - ext: esscene
+    name: BIM 可视化工程场景
+    description: BIM 可视化工程场景 (.esscene)
+    role: Editor
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: "${productName}-Setup-${version}.${ext}"
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: BIM可视化工作台
+  installerLanguages:
+    - zh_CN
+  language: "2052"
+  deleteAppDataOnUninstall: false

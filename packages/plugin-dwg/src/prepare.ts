@@ -4,6 +4,7 @@
  * 这两条不做，翻出来的东西是错的 —— 不是"差一点"，是不能看。
  */
 
+import { pointInPolygon } from './triangulate.js'
 import type { DrawShape, Drawing, Pt } from './types.js'
 
 /* ---------------- 坐标归零 ---------------- */
@@ -23,6 +24,7 @@ export function recenterDrawing(d: Drawing, origin?: Pt): { drawing: Drawing; or
   const shapes: DrawShape[] = d.shapes.map((s) => ({
     ...s,
     pts: s.pts.map(shiftPt),
+    ...(s.holes ? { holes: s.holes.map((h) => h.map(shiftPt)) } : {}),
     ...(s.center ? { center: shiftPt(s.center) } : {}),
     bbox: [s.bbox[0] - cx, s.bbox[1] - cy, s.bbox[2] - cx, s.bbox[3] - cy],
   }))
@@ -156,4 +158,110 @@ export function clipToRect(d: Drawing, rect: [number, number, number, number]): 
     return cx >= Math.min(x0, x1) && cx <= Math.max(x0, x1) && cy >= Math.min(y0, y1) && cy <= Math.max(y0, y1)
   }
   return { ...d, shapes: d.shapes.filter(inside), opens: d.opens.filter((o) => o.pts.some((p) => p.x >= Math.min(x0, x1) && p.x <= Math.max(x0, x1) && p.y >= Math.min(y0, y1) && p.y <= Math.max(y0, y1))) }
+}
+
+/** 轮廓 A 的包围盒是否完全包住轮廓 B */
+function bboxContains(outer: [number, number, number, number], inner: [number, number, number, number], eps = 1e-6): boolean {
+  return (
+    inner[0] >= outer[0] - eps &&
+    inner[1] >= outer[1] - eps &&
+    inner[2] <= outer[2] + eps &&
+    inner[3] <= outer[3] + eps
+  )
+}
+
+/**
+ * 识别同图层内的带洞轮廓（例如空心涵洞、箱体截面、空心墩）：
+ * 面积较小的闭合多边形若全部顶点落在较大轮廓内，则作为内环挂到其最近父轮廓的 holes；
+ * 奇偶嵌套时（洞中的实心岛）保持独立外轮廓，不误吞。
+ */
+export function groupHoles(d: Drawing): Drawing {
+  const byLayer = new Map<string, DrawShape[]>()
+  for (const s of d.shapes) {
+    const arr = byLayer.get(s.layer) ?? []
+    arr.push(s)
+    byLayer.set(s.layer, arr)
+  }
+
+  const resultShapes: DrawShape[] = []
+  let mergedAny = false
+
+  for (const [, list] of byLayer) {
+    const circles = list.filter((s) => s.kind === 'circle')
+    const polys = list.filter((s) => s.kind === 'poly' && s.pts.length >= 3).sort((a, b) => b.area - a.area)
+    resultShapes.push(...circles)
+    if (polys.length <= 1) {
+      resultShapes.push(...polys)
+      continue
+    }
+
+    // 计算每个多边形的直接父级（包含它的最小面积轮廓）与嵌套深度
+    const parentIdx = new Array<number>(polys.length).fill(-1)
+    for (let i = 1; i < polys.length; i++) {
+      const child = polys[i]
+      // 倒序找面积比自己大的最小包含者
+      for (let j = i - 1; j >= 0; j--) {
+        const cand = polys[j]
+        if (cand.area <= child.area * 1.01) continue
+        if (!bboxContains(cand.bbox, child.bbox)) continue
+        const sample = child.pts[0]
+        if (pointInPolygon(sample, cand.pts) && child.pts.every((pt) => pointInPolygon(pt, cand.pts))) {
+          parentIdx[i] = j
+          break
+        }
+      }
+    }
+
+    const depthOf = (i: number): number => {
+      let dep = 0
+      let cur = parentIdx[i]
+      while (cur >= 0) {
+        dep++
+        cur = parentIdx[cur]
+      }
+      return dep
+    }
+
+    const holesMap = new Map<number, Pt[][]>()
+    const consumedAsHole = new Set<number>()
+    for (let i = 0; i < polys.length; i++) {
+      const dep = depthOf(i)
+      // 奇数层（1, 3...）是直接父级的内洞；偶数层（0, 2...）是独立外轮廓（含洞中岛）
+      if (dep % 2 === 1) {
+        const p = parentIdx[i]
+        const arr = holesMap.get(p) ?? []
+        arr.push(polys[i].pts)
+        holesMap.set(p, arr)
+        consumedAsHole.add(i)
+        mergedAny = true
+      }
+    }
+
+    for (let i = 0; i < polys.length; i++) {
+      if (consumedAsHole.has(i)) continue
+      const holes = holesMap.get(i)
+      if (holes?.length) {
+        const holeArea = holes.reduce((acc, h) => acc + Math.abs(signedAreaOf(h)), 0)
+        resultShapes.push({
+          ...polys[i],
+          holes: [...(polys[i].holes ?? []), ...holes],
+          area: Math.max(1e-9, polys[i].area - holeArea),
+        })
+      } else {
+        resultShapes.push(polys[i])
+      }
+    }
+  }
+
+  return mergedAny ? { ...d, shapes: resultShapes } : d
+}
+
+function signedAreaOf(pts: Pt[]): number {
+  let s = 0
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i]
+    const b = pts[(i + 1) % pts.length]
+    s += a.x * b.y - b.x * a.y
+  }
+  return s / 2
 }

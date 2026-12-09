@@ -1,7 +1,19 @@
 node_modules/
 dist/
+release/
 *.tsbuildinfo
 .DS_Store
 .tsbuild/
 out/
 .vite/
+.tmp/
+
+# 场景工程文件：体积大，且含真实项目模型，不入库
+scenes/
+*.esscene
+
+# WorkBuddy 本地项目数据
+.workbuddy/
+
+# 归档包
+*.tar.gz

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 410" width="1200" height="410">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="410" rx="14" fill="#0b1220"/>
+  <text x="36" y="40" fill="#f8fafc" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif" font-size="20" font-weight="700">全流程作业指南：建模加载 → 三态演示与编辑 → 四类汇报成果导出</text>
+  <text x="36" y="62" fill="#94a3b8" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif" font-size="12.5">打开 .esscene 即可开箱汇报；修改参数化脚本后运行 node scripts/build-xingshan-bridge.mjs 可秒级重生全桥与人文环境</text>
+
+  <!-- 阶段 1 -->
+  <rect x="36" y="92" width="320" height="284" rx="10" fill="#111b2e" stroke="#0ea5e9" stroke-width="1.5"/>
+  <rect x="36" y="92" width="320" height="38" rx="10" fill="#0c2d48"/>
+  <text x="56" y="116" fill="#7dd3fc" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif" font-size="14" font-weight="700">1. 数据接入与场景构建</text>
+  <g font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#e2e8f0">
+    <rect x="54" y="146" width="284" height="50" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="66" y="166" fill="#38bdf8" font-weight="700">直接打开 .esscene 场景</text>
+    <text x="66" y="185" fill="#94a3b8" font-size="11">scenes/兴善公路全桥模型.esscene（含人文环境）</text>
+
+    <rect x="54" y="206" width="284" height="50" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="66" y="226" fill="#34d399" font-weight="700">CAD 图纸翻模（DWG / DXF）</text>
+    <text x="66" y="245" fill="#94a3b8" font-size="11">按图层识别桩位/墩台，一键参数化立模与调标高</text>
+
+    <rect x="54" y="266" width="284" height="44" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="66" y="286" fill="#fbbf24" font-weight="700">外部 3D 模型 &amp; 36 类参数化构件</text>
+    <text x="66" y="303" fill="#94a3b8" font-size="11">拖入 GLB/OBJ/FBX/STL，或点选桥墩/机械预制件</text>
+
+    <rect x="54" y="318" width="284" height="44" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="66" y="338" fill="#a78bfa" font-weight="700">脚本批量重建（含避让校验）</text>
+    <text x="66" y="355" fill="#94a3b8" font-family="'Cascadia Code', 'Consolas', monospace" font-size="10">node scripts/build-xingshan-bridge.mjs</text>
+  </g>
+
+  <!-- 箭头 1 -->
+  <line x1="364" y1="234" x2="424" y2="234" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arr)"/>
+
+  <!-- 阶段 2 -->
+  <rect x="436" y="92" width="332" height="284" rx="10" fill="#111b2e" stroke="#10b981" stroke-width="1.5"/>
+  <rect x="436" y="92" width="332" height="38" rx="10" fill="#0b352c"/>
+  <text x="456" y="116" fill="#6ee7b7" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif" font-size="14" font-weight="700">2. 交互审查与三态汇报演示</text>
+  <g font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#e2e8f0">
+    <rect x="454" y="146" width="296" height="50" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="466" y="166" fill="#34d399" font-weight="700">写实 AAA 光影沙盘</text>
+    <text x="466" y="185" fill="#94a3b8" font-size="11">晴天/黄金日落/多云/星夜 · 10m 薄裙边 + 深度标尺</text>
+
+    <rect x="454" y="206" width="296" height="50" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="466" y="226" fill="#38bdf8" font-weight="700">工程概况（9 幕）与节点全息特写</text>
+    <text x="466" y="245" fill="#94a3b8" font-size="11">第1联钢混梁 / 第5联跨铁主桥全息抬升 + 净距明细表</text>
+
+    <rect x="454" y="266" width="296" height="44" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="466" y="286" fill="#a78bfa" font-weight="700">粒子科技沙盘 &amp; 三态自动连播</text>
+    <text x="466" y="303" fill="#94a3b8" font-size="11">分层轮廓丝带 + 星点粒子 + ≥45 FPS 自动降级守护</text>
+
+    <rect x="454" y="318" width="296" height="44" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="466" y="338" fill="#fbbf24" font-weight="700">预置双动画 + 实时剖切与标注</text>
+    <text x="466" y="355" fill="#94a3b8" font-size="11">24s 机位巡航 / 18s 全桥 4D 建造 · X/Y/Z 实时剖切</text>
+  </g>
+
+  <!-- 箭头 2 -->
+  <line x1="776" y1="234" x2="836" y2="234" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arr)"/>
+
+  <!-- 阶段 3 -->
+  <rect x="848" y="92" width="316" height="284" rx="10" fill="#111b2e" stroke="#f59e0b" stroke-width="1.5"/>
+  <rect x="848" y="92" width="316" height="38" rx="10" fill="#3b2809"/>
+  <text x="868" y="116" fill="#fcd34d" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif" font-size="14" font-weight="700">3. 一键导出四类交付成果</text>
+  <g font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#e2e8f0">
+    <rect x="866" y="146" width="280" height="50" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="878" y="166" fill="#38bdf8" font-weight="700">高清单图（PNG / JPG）</text>
+    <text x="878" y="185" fill="#94a3b8" font-size="11">1080p / 2K / 4K / A4 · 场景/纯白/透明底</text>
+
+    <rect x="866" y="206" width="280" height="50" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="878" y="226" fill="#34d399" font-weight="700">批量机位组图 + CSV 清单</text>
+    <text x="878" y="245" fill="#94a3b8" font-size="11">按「项目_部位_机位_序号」自动归档出图</text>
+
+    <rect x="866" y="266" width="280" height="44" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="878" y="286" fill="#fb923c" font-weight="700">16:9 汇报 PPTX 自动排版</text>
+    <text x="878" y="303" fill="#94a3b8" font-size="11">封面/概览/单图/双图对比/四宫格速览/封底</text>
+
+    <rect x="866" y="318" width="280" height="44" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="878" y="338" fill="#a78bfa" font-weight="700">漫游与 4D 施工 MP4 视频</text>
+    <text x="878" y="355" fill="#94a3b8" font-size="11">FFmpeg H.264 编码 · 优先 NVENC · 支持断点续渲</text>
+  </g>
+</svg>

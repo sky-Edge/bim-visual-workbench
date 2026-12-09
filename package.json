@@ -9,7 +9,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build:engine": "tsc -b packages/core-types packages/scene-core packages/component-lib",
-    "typecheck:fixtures": "tsc -p fixtures/tsconfig.json"
+    "typecheck:fixtures": "tsc -p fixtures/tsconfig.json",
+    "package:win": "pnpm --filter @bimvz/desktop package:win"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

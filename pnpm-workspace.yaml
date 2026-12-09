@@ -8,3 +8,5 @@ packages:
 allowBuilds:
   esbuild: true
   electron: true
+  ffmpeg-static: true
+  electron-winstaller: false

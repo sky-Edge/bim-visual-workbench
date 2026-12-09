@@ -18,9 +18,14 @@ export interface PluginContext {
   log: (message: string) => void
 }
 
+/** 插件命令处理器。同步为主；异步返回 Promise 由调用方 await。 */
+export type PluginCommand = () => unknown
+
 export interface PluginInstance {
   /** 卸载时调用；抛异常不会阻止卸载 */
   dispose?: () => void
+  /** 插件贡献的命令处理器，键对应 contributes.commands[].id */
+  commands?: Record<string, PluginCommand>
 }
 
 export type PluginFactory = (ctx: PluginContext) => PluginInstance | void
@@ -33,13 +38,24 @@ interface Loaded {
   disposed: boolean
 }
 
+export interface PluginSummaryCommand {
+  id: string
+  title: string
+}
+
+export interface PluginSummaryPanel {
+  id: string
+  title: string
+  slot: 'left' | 'right' | 'bottom'
+}
+
 export interface PluginSummary {
   id: string
   name: string
   version: string
   capabilities: string[]
-  commands: string[]
-  panels: string[]
+  commands: PluginSummaryCommand[]
+  panels: PluginSummaryPanel[]
 }
 
 export class PluginHost {
@@ -110,14 +126,30 @@ export class PluginHost {
     return this.loaded.get(id)?.api ?? null
   }
 
+  /** 执行插件注册的命令；返回命令的返回值。插件不存在/未注册命令会抛 SceneError。 */
+  runCommand(id: string, commandId: string): unknown {
+    const entry = this.loaded.get(id)
+    if (!entry) {
+      throw new SceneError('E_PLUGIN_MANIFEST', 'plugin not installed', { id })
+    }
+    if (entry.disposed) {
+      throw new SceneError('E_PLUGIN_MANIFEST', 'plugin disposed', { id })
+    }
+    const command = entry.instance.commands?.[commandId]
+    if (!command) {
+      throw new SceneError('E_PLUGIN_MANIFEST', 'command not found', { id, commandId })
+    }
+    return command()
+  }
+
   list(): PluginSummary[] {
     return [...this.loaded.values()].map((l) => ({
       id: l.manifest.id,
       name: l.manifest.name,
       version: l.manifest.version,
       capabilities: [...l.manifest.capabilities],
-      commands: (l.manifest.contributes?.commands ?? []).map((c) => c.id),
-      panels: (l.manifest.contributes?.panels ?? []).map((p) => p.id),
+      commands: (l.manifest.contributes?.commands ?? []).map((c) => ({ id: c.id, title: c.title })),
+      panels: (l.manifest.contributes?.panels ?? []).map((p) => ({ id: p.id, title: p.title, slot: p.slot })),
     }))
   }
 

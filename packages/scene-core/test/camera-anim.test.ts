@@ -75,4 +75,66 @@ describe('相机动画', () => {
     api.buildFrameState({ width: 800, height: 600, time: 0, animationId: anim })
     expect(api.getCamera(oid('camera-main') as never)!.position).toEqual([-30, 14, 48])
   })
+
+  it('updateAnimation 支持改名、改时长、改循环开关并完整支持撤销重做', () => {
+    const api = createSceneApi(load())
+    const anim = api.createAnimation('初始动画', 10)
+    api.updateAnimation!(anim, { name: '全桥巡航', duration: 24, loop: true })
+    expect(api.getAnimation(anim)).toMatchObject({ name: '全桥巡航', duration: 24, loop: true })
+
+    api.undo()
+    expect(api.getAnimation(anim)).toMatchObject({ name: '初始动画', duration: 10, loop: false })
+
+    api.redo()
+    expect(api.getAnimation(anim)).toMatchObject({ name: '全桥巡航', duration: 24, loop: true })
+
+    expect(() => api.updateAnimation!(anim, { duration: 0 })).toThrow()
+  })
+
+  it('deleteAnimation 支持删除整条动画且 Ctrl+Z 完整恢复关键帧与标记', () => {
+    const api = createSceneApi(load())
+    const anim = api.createAnimation('待删方案', 12)
+    api.setKeyframe(anim, { time: 0, targetId: oid('cam-main'), path: 'camera.position', value: [0, 10, 40], easing: 'easeInOut' })
+    api.setMarker(anim, { time: 2, label: '关键节点', color: '#38bdf8' })
+
+    api.deleteAnimation!(anim)
+    expect(api.getAnimation(anim)).toBeNull()
+    expect(api.listAnimations().some((a) => a.id === anim)).toBe(false)
+
+    api.undo()
+    const restored = api.getAnimation(anim)
+    expect(restored).not.toBeNull()
+    expect(restored!.keyframes).toHaveLength(1)
+    expect(restored!.markers).toHaveLength(1)
+
+    api.redo()
+    expect(api.getAnimation(anim)).toBeNull()
+  })
+
+  it('兴善公路全桥模型预置的机位巡航与 4D 建造动画通过文档校验并可正常采样', () => {
+    const raw = JSON.parse(
+      readFileSync(new URL('../../../scenes/兴善公路全桥模型.esscene', import.meta.url), 'utf8')
+    ) as SceneDocument
+    const api = createSceneApi(raw)
+    const tour = api.getAnimation('anim-cam-tour' as AnimationId)
+    const build4d = api.getAnimation('anim-4d-build' as AnimationId)
+    expect(tour).not.toBeNull()
+    expect(tour!.loop).toBe(true)
+    expect(tour!.markers?.length).toBeGreaterThanOrEqual(6)
+    expect(build4d).not.toBeNull()
+    expect(build4d!.keyframes.length).toBeGreaterThan(1000)
+
+    // 巡航机位在 0s 和 5s 采样出不同视角
+    const f0 = api.buildFrameState({ width: 1280, height: 720, time: 0, animationId: tour!.id, cameraObjectId: oid('obj-cam-tour-cine') })
+    const f5 = api.buildFrameState({ width: 1280, height: 720, time: 5, animationId: tour!.id, cameraObjectId: oid('obj-cam-tour-cine') })
+    expect(f0.camera.position).not.toEqual(f5.camera.position)
+
+    // 4D 建造动画在 t=0 仅保留既有环境，在 t=18 全部桥梁构件显形
+    const s0 = api.buildFrameState({ width: 1280, height: 720, time: 0, animationId: build4d!.id })
+    const sMid = api.buildFrameState({ width: 1280, height: 720, time: 8, animationId: build4d!.id })
+    const sEnd = api.buildFrameState({ width: 1280, height: 720, time: 18, animationId: build4d!.id })
+    expect(s0.items.length).toBeGreaterThan(0)
+    expect(sMid.items.length).toBeGreaterThan(s0.items.length)
+    expect(sEnd.items.length).toBeGreaterThan(sMid.items.length)
+  })
 })

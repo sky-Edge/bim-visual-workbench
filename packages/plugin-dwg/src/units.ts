@@ -40,6 +40,7 @@ export function normalizeUnits(d: Drawing, unit: UnitChoice): Drawing {
     shapes: d.shapes.map((sh) => ({
       ...sh,
       pts: sh.pts.map(p),
+      ...(sh.holes ? { holes: sh.holes.map((h) => h.map(p)) } : {}),
       ...(sh.center ? { center: p(sh.center) } : {}),
       ...(sh.r !== undefined ? { r: sh.r * s } : {}),
       // 面积按平方缩放 —— 漏了这条，后面按面积判断"是不是填充图案"会全错

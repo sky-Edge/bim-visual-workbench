@@ -1,0 +1,19 @@
+{
+  "name": "@bimvz/geo-oblique",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "倾斜摄影核心算法、Float64 大地坐标转换与大疆智图目录识别引擎",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "proj4": "^2.15.0"
+  },
+  "devDependencies": {
+    "@types/proj4": "^2.5.6"
+  },
+  "files": ["src"]
+}

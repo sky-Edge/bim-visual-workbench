@@ -1,0 +1,20 @@
+{
+  "name": "@bimvz/plugin-sample",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "内置示例插件：演示宿主插件的 manifest + activate + 命令",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@bimvz/core-types": "workspace:*",
+    "@bimvz/ext-host": "workspace:*"
+  },
+  "devDependencies": {
+    "@bimvz/scene-core": "workspace:*"
+  },
+  "files": ["src"]
+}

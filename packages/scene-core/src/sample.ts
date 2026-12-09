@@ -101,35 +101,59 @@ function interp(a: Value, b: Value, t: number, easing: Easing, bezier?: [number,
  * 同一条 path 上有多个关键帧时按时间排序后找相邻两帧。
  */
 export function sampleAnimation(anim: Animation, time: number): Map<string, SampledState> {
-  const byTarget = new Map<string, Keyframe[]>()
-  for (const kf of anim.keyframes) {
-    const arr = byTarget.get(kf.targetId) ?? []
-    arr.push(kf)
-    byTarget.set(kf.targetId, arr)
+  const out = new Map<string, SampledState>()
+  const kfs = anim.keyframes
+  if (kfs.length === 0) return out
+
+  const byTarget = new Map<string, Map<string, Keyframe[]>>()
+  for (let i = 0; i < kfs.length; i++) {
+    const kf = kfs[i]!
+    let pathMap = byTarget.get(kf.targetId)
+    if (!pathMap) {
+      pathMap = new Map()
+      byTarget.set(kf.targetId, pathMap)
+    }
+    let track = pathMap.get(kf.path)
+    if (!track) {
+      track = []
+      pathMap.set(kf.path, track)
+    }
+    track.push(kf)
   }
 
-  const out = new Map<string, SampledState>()
-  for (const [targetId, kfs] of byTarget) {
-    kfs.sort((x, y) => x.time - y.time)
+  for (const [targetId, pathMap] of byTarget) {
     const state: SampledState = {}
-    const paths = new Set(kfs.map((k) => k.path))
-
-    for (const path of paths) {
-      const track = kfs.filter((k) => k.path === path)
-      if (!track.length) continue
-      // 时间在首帧之前取首帧，在末帧之后取末帧
-      let prev = track[0]
-      let next = track[0]
-      if (time <= track[0].time) {
-        prev = next = track[0]
-      } else if (time >= track[track.length - 1].time) {
-        prev = next = track[track.length - 1]
-      } else {
-        for (let i = 0; i < track.length - 1; i++) {
-          if (time >= track[i].time && time <= track[i + 1].time) {
-            prev = track[i]
-            next = track[i + 1]
-            break
+    for (const [path, track] of pathMap) {
+      if (track.length > 1) {
+        track.sort((x, y) => x.time - y.time)
+      }
+      const len = track.length
+      let prev = track[0]!
+      let next = prev
+      if (len > 1) {
+        if (time <= prev.time) {
+          next = prev
+        } else if (time >= track[len - 1]!.time) {
+          prev = next = track[len - 1]!
+        } else if (len > 8) {
+          let lo = 0
+          let hi = len - 1
+          while (lo + 1 < hi) {
+            const mid = (lo + hi) >> 1
+            if (track[mid]!.time <= time) lo = mid
+            else hi = mid
+          }
+          prev = track[lo]!
+          next = track[hi]!
+        } else {
+          for (let i = 0; i < len - 1; i++) {
+            const a = track[i]!
+            const b = track[i + 1]!
+            if (time >= a.time && time <= b.time) {
+              prev = a
+              next = b
+              break
+            }
           }
         }
       }

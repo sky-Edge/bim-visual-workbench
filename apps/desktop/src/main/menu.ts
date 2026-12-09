@@ -12,10 +12,23 @@ export function buildMenu(getWindow: () => BrowserWindow | null, appName: string
     submenu: [
       { label: '新建场景', accelerator: 'CmdOrCtrl+N', click: () => send('scene.new') },
       { label: '打开场景…', accelerator: 'CmdOrCtrl+O', click: () => send('scene.open') },
+      { label: '导入三维模型…', accelerator: 'CmdOrCtrl+I', click: () => send('file.importModel') },
+      { label: '导入 CAD 图纸…', accelerator: 'CmdOrCtrl+Shift+I', click: () => send('file.importDrawing') },
+      { label: '导入倾斜摄影 / 地面贴图…', accelerator: 'CmdOrCtrl+Alt+I', click: () => send('file.importOblique') },
       { type: 'separator' },
       { label: '保存', accelerator: 'CmdOrCtrl+S', click: () => send('scene.save') },
       { label: '另存为…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('scene.saveAs') },
+      { label: '导出场景模型…', accelerator: 'CmdOrCtrl+Alt+E', click: () => send('file.exportModel') },
       { type: 'separator' },
+      ...(process.platform === 'win32'
+        ? [
+            {
+              label: '绑定 .esscene 文件后缀…',
+              click: () => send('app.registerEssSceneAssociation'),
+            } satisfies MenuItemConstructorOptions,
+            { type: 'separator' } satisfies MenuItemConstructorOptions,
+          ]
+        : []),
       { label: '退出', role: 'quit' },
     ],
   }
@@ -27,6 +40,7 @@ export function buildMenu(getWindow: () => BrowserWindow | null, appName: string
       { label: '重做', accelerator: 'CmdOrCtrl+Y', click: () => send('edit.redo') },
       { type: 'separator' },
       { label: '删除选中', accelerator: 'Delete', click: () => send('edit.delete') },
+      { label: '调整标高…', click: () => send('edit.adjustElevation') },
       { label: '取消选择', accelerator: 'Escape', click: () => send('edit.deselect') },
     ],
   }
@@ -36,9 +50,15 @@ export function buildMenu(getWindow: () => BrowserWindow | null, appName: string
     submenu: [
       { label: '透视视图', accelerator: 'F3', click: () => send('view.persp') },
       { label: '正交视图', accelerator: 'F4', click: () => send('view.ortho') },
-      { label: '四视图', accelerator: 'F5', click: () => send('view.quad') },
+      { label: '四视图', accelerator: 'F5', enabled: false, click: () => send('view.quad') },
       { type: 'separator' },
-      { label: '全部显示（解冻）', click: () => send('view.showAll') },
+      { label: '聚焦选中对象', accelerator: 'F', click: () => send('view.focusSelected') },
+      { label: '隐藏选中对象', accelerator: 'H', click: () => send('view.hideSelected') },
+      { label: '隔离选中对象', accelerator: 'Alt+H', click: () => send('view.isolate') },
+      { label: '全部显示（解冻）', accelerator: 'CmdOrCtrl+Shift+H', click: () => send('view.showAll') },
+      { type: 'separator' },
+      { label: '实时剖切开关', click: () => send('view.toggleClip') },
+      { label: '切换剖切轴 (X/Y/Z)', click: () => send('view.cycleClipAxis') },
       { type: 'separator' },
       { label: '重新加载界面', role: 'reload' },
       { label: '开发者工具', role: 'toggleDevTools' },
@@ -52,7 +72,11 @@ export function buildMenu(getWindow: () => BrowserWindow | null, appName: string
       { label: '参数化构件…', click: () => send('insert.component') },
       { label: '机位', accelerator: 'CmdOrCtrl+Shift+C', click: () => send('insert.camera') },
       { label: '太阳光', click: () => send('insert.sun') },
-      { label: '尺寸标注', click: () => send('insert.dimension') },
+      { type: 'separator' },
+      { label: '尺寸标注（水平）', accelerator: 'CmdOrCtrl+Shift+M', click: () => send('insert.dimension') },
+      { label: '净高标注（竖向）', click: () => send('insert.heightDimension') },
+      { label: '引线标注', click: () => send('insert.leader') },
+      { label: '编号文字标注', click: () => send('insert.textCallout') },
     ],
   }
 
@@ -63,7 +87,7 @@ export function buildMenu(getWindow: () => BrowserWindow | null, appName: string
       { label: '时间段出片', accelerator: 'CmdOrCtrl+Shift+E', click: () => send('render.video') },
       { label: '批量机位出图…', click: () => send('render.batch') },
       { type: 'separator' },
-      { label: '导出 PPT…', click: () => send('render.pptx') },
+      { label: '导出 PPT…', accelerator: 'CmdOrCtrl+Shift+P', click: () => send('render.pptx') },
     ],
   }
 

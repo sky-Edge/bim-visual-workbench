@@ -3,12 +3,19 @@
  * 全部纯函数：参数进，GeometryData 出，不持有场景状态。
  */
 
-export { GeoBuilder } from './builder.js'
+export { GeoBuilder, filletPolygon2D, type Axis3 } from './builder.js'
 
 export * from './primitives.js'
 export * from './components-lower.js'
 export * from './components-upper.js'
 export * from './components-misc.js'
+export * from './equipment-parts.js'
+export * from './equipment/index.js'
+export {
+  EQUIPMENT_PART_KIND_LIST,
+  isEquipmentPartKind,
+  type EquipmentPartKind,
+} from '@bimvz/core-types'
 
 import type { ComponentKind, GeometryData } from '@bimvz/core-types'
 import {
@@ -26,6 +33,10 @@ import {
   makeSiteFence, makeSiteOffice, makeTemporaryRoad, makeGantryCrane, makeLaunchingGantry,
   makeColumn, makeWall, makeBeam,
 } from './components-misc.js'
+import {
+  makeRoundedBox, makeChamferCylinder, makeTireWheel, makeCrawlerTrack, makeCabShell,
+  makeCurvedCounterweight, makeMixerDrum, makeExcavatorBucket, makeTaperedBoom, makeCurvedHood,
+} from './equipment-parts.js'
 
 /** 构件类别到生成函数的统一入口，sceneApi 用这个按 component 出几何 */
 const REGISTRY: Record<ComponentKind, (params: Record<string, unknown>) => GeometryData> = {
@@ -66,6 +77,16 @@ const REGISTRY: Record<ComponentKind, (params: Record<string, unknown>) => Geome
   column: (p) => makeColumn(p as never),
   wall: (p) => makeWall(p as never),
   beam: (p) => makeBeam(p as never),
+  roundedBox: (p) => makeRoundedBox(p as never),
+  chamferCylinder: (p) => makeChamferCylinder(p as never),
+  tireWheel: (p) => makeTireWheel(p as never),
+  crawlerTrack: (p) => makeCrawlerTrack(p as never),
+  cabShell: (p) => makeCabShell(p as never),
+  curvedCounterweight: (p) => makeCurvedCounterweight(p as never),
+  mixerDrum: (p) => makeMixerDrum(p as never),
+  excavatorBucket: (p) => makeExcavatorBucket(p as never),
+  taperedBoom: (p) => makeTaperedBoom(p as never),
+  curvedHood: (p) => makeCurvedHood(p as never),
 }
 
 export function isRegisteredKind(kind: string): kind is ComponentKind {

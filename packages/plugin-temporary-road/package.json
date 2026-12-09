@@ -1,0 +1,22 @@
+{
+  "name": "@bimvz/plugin-temporary-road",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "施工便道快速生成：划线 / 坐标点连成闭环，或导入 CAD 图纸提取便道走线，沿环铺设临时道路并入现有模型",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@bimvz/core-types": "workspace:*",
+    "@bimvz/ext-host": "workspace:*",
+    "@bimvz/plugin-dwg": "workspace:*"
+  },
+  "devDependencies": {
+    "@bimvz/scene-core": "workspace:*",
+    "@types/node": "^22.20.5"
+  },
+  "files": ["src"]
+}

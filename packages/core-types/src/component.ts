@@ -57,7 +57,23 @@ export type EngineeringKind =
   | 'wall' // 墙
   | 'beam' // 梁
 
-export type ComponentKind = PrimitiveKind | EngineeringKind
+/**
+ * 十种圆润写实施工机械部件原语。
+ * 与基础体 / 工程构件一样，均为纯标量参数驱动，轻量化落盘。
+ */
+export type EquipmentPartKind =
+  | 'roundedBox'
+  | 'chamferCylinder'
+  | 'tireWheel'
+  | 'crawlerTrack'
+  | 'cabShell'
+  | 'curvedCounterweight'
+  | 'mixerDrum'
+  | 'excavatorBucket'
+  | 'taperedBoom'
+  | 'curvedHood'
+
+export type ComponentKind = PrimitiveKind | EngineeringKind | EquipmentPartKind
 
 const PRIMITIVE_KINDS: ReadonlySet<string> = new Set<PrimitiveKind>([
   'box',
@@ -102,6 +118,32 @@ const ENGINEERING_KINDS: ReadonlySet<string> = new Set<EngineeringKind>([
   'beam',
 ])
 
+const EQUIPMENT_PART_KINDS: ReadonlySet<string> = new Set<EquipmentPartKind>([
+  'roundedBox',
+  'chamferCylinder',
+  'tireWheel',
+  'crawlerTrack',
+  'cabShell',
+  'curvedCounterweight',
+  'mixerDrum',
+  'excavatorBucket',
+  'taperedBoom',
+  'curvedHood',
+])
+
+export const EQUIPMENT_PART_KIND_LIST: readonly EquipmentPartKind[] = [
+  'roundedBox',
+  'chamferCylinder',
+  'tireWheel',
+  'crawlerTrack',
+  'cabShell',
+  'curvedCounterweight',
+  'mixerDrum',
+  'excavatorBucket',
+  'taperedBoom',
+  'curvedHood',
+] as const
+
 export function isPrimitiveKind(k: string): k is PrimitiveKind {
   return PRIMITIVE_KINDS.has(k)
 }
@@ -110,8 +152,12 @@ export function isEngineeringKind(k: string): k is EngineeringKind {
   return ENGINEERING_KINDS.has(k)
 }
 
+export function isEquipmentPartKind(k: string): k is EquipmentPartKind {
+  return EQUIPMENT_PART_KINDS.has(k)
+}
+
 export function isComponentKind(k: string): k is ComponentKind {
-  return PRIMITIVE_KINDS.has(k) || ENGINEERING_KINDS.has(k)
+  return PRIMITIVE_KINDS.has(k) || ENGINEERING_KINDS.has(k) || EQUIPMENT_PART_KINDS.has(k)
 }
 
 /** 构件参数：全部是 JSON 可序列化的标量，不含嵌套对象 */

@@ -17,8 +17,11 @@ export {
 export { allowedMethods, restrictApi } from './permission.js'
 export {
   PluginHost,
+  type PluginCommand,
   type PluginContext,
   type PluginFactory,
   type PluginInstance,
   type PluginSummary,
+  type PluginSummaryCommand,
+  type PluginSummaryPanel,
 } from './host.js'

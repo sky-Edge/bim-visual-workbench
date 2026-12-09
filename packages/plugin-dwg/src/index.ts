@@ -30,18 +30,72 @@ export {
   dropLayers,
   keepLayers,
   clipToRect,
+  groupHoles,
   type HatchSuspect,
 } from './prepare.js'
 
+/* 散线串接 */
+export { chainOpens, type ChainOptions, type ChainResult } from './chain.js'
+
 /* 几何 */
-export { triangulate, signedArea, cleanRing } from './triangulate.js'
+export { triangulate, triangulateWithHoles, pointInPolygon, signedArea, cleanRing } from './triangulate.js'
 export { extrudeShape, type ExtrudeOptions } from './extrude.js'
+
+/* 变标高（聚墩 / 标高表 / 纵坡插值） */
+export {
+  clusterPiers,
+  createManualPierCluster,
+  mergePierClusters,
+  reversePierClusters,
+  supportsSlopeForRole,
+  fitBridgeAxis,
+  projectOnAxis,
+  parseElevationTable,
+  normalizePierKey,
+  matchElevationRows,
+  evaluateGradeProfile,
+  gradePointsFromSlope,
+  createPierElevationResolver,
+  createGradeElevationResolver,
+  guessStructuralRole,
+  shapeCenter,
+  slopeRotationQuat,
+  type ClusterPiersOptions,
+  type ClusterPiersResult,
+  type PierLabelSource,
+  type ShapeParamOverride,
+  type StructuralRole,
+  type PierCluster,
+  type PierElevationSpec,
+  type ParsedElevationRow,
+  type MatchElevationResult,
+  type GradeControlPoint,
+  type BridgeAxis,
+  type ResolvedShapeElevation,
+  type ShapeElevationResolver,
+} from './elevation.js'
+
+/* 2D CAD 选区（窗选 / 交叉选 / 套索 / 多边形 / Ctrl-Shift 加减） */
+export {
+  selectShapesByRect,
+  selectShapesByPolygon,
+  applySelectionOp,
+  suggestPierLabelFromShapes,
+  segmentsIntersect,
+  type SelectionBoolOp,
+} from './selection.js'
 
 /* 场景构建 */
 export {
   buildScene,
   defaultPlans,
   layerSizes,
+  fitOrientedBox,
+  pileCapComponent,
+  pierShaftComponent,
+  snapDim,
+  yawQuat,
+  type OrientedBox2D,
   type LayerPlan,
   type MassingPlan,
   type MassingResult,

@@ -210,6 +210,10 @@ export interface SceneApi {
   setKeyframe(animationId: AnimationId, keyframe: Omit<Keyframe, 'id'> & { id?: string }): string
   removeKeyframe(animationId: AnimationId, keyframeId: string): void
   updateAnimationDuration(animationId: AnimationId, duration: number): void
+  /** 更新动画名称、时长或循环属性（只增方法，兼容 v1.0） */
+  updateAnimation?(animationId: AnimationId, patch: { name?: string; duration?: number; loop?: boolean }): void
+  /** 删除整条动画（可撤销，只增方法，兼容 v1.0） */
+  deleteAnimation?(animationId: AnimationId): void
   /** 加/改时间轴标记；返回标记 id */
   setMarker(animationId: AnimationId, marker: Omit<AnimationMarker, 'id'> & { id?: string }): string
   removeMarker(animationId: AnimationId, markerId: string): void

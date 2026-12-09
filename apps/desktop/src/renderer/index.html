@@ -3,10 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <!-- 本地离线应用，不加载任何远端资源。'unsafe-inline' 是给 Vite 开发期的热更新前置脚本人用，打包产物无内联脚本。 -->
+    <!-- 本地离线应用，不加载任何远端资源。'unsafe-inline' 是给 Vite 开发期的热更新前置脚本人用，打包产物无内联脚本。
+         'unsafe-eval' 供磁盘插件加载器执行 plugins/ 目录里用户主动放置的本地入口代码（受控 new Function，非安全沙箱）。 -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws:"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: bimvz-oblique:; connect-src 'self' data: blob: ws: bimvz-oblique:"
     />
     <title>BIM 可视化工作台</title>
   </head>

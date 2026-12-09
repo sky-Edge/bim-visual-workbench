@@ -73,3 +73,28 @@ describe('参数守卫', () => {
     expect(() => makePrism({ points: [[0, 0]], height: 1 })).toThrow(/3 vertices/)
   })
 })
+
+describe('封闭体面法线朝外（有向体积 > 0，防止背面剔除穿透）', () => {
+  const signedVol6 = (g: GeometryData): number => {
+    let v = 0
+    for (let i = 0; i < g.indices.length; i += 3) {
+      const i0 = g.indices[i] * 3
+      const i1 = g.indices[i + 1] * 3
+      const i2 = g.indices[i + 2] * 3
+      const ax = g.positions[i0], ay = g.positions[i0 + 1], az = g.positions[i0 + 2]
+      const bx = g.positions[i1], by = g.positions[i1 + 1], bz = g.positions[i1 + 2]
+      const cx = g.positions[i2], cy = g.positions[i2 + 1], cz = g.positions[i2 + 2]
+      v += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)
+    }
+    return v
+  }
+
+  it('box / cylinder / cone / prism(顺逆时针) / tube 全部为正有向体积', () => {
+    expect(signedVol6(makeBox({ width: 2, height: 3, depth: 4 }))).toBeGreaterThan(0)
+    expect(signedVol6(makeCylinder({ radius: 1, height: 5 }))).toBeGreaterThan(0)
+    expect(signedVol6(makeCone({ radius: 1, height: 5 }))).toBeGreaterThan(0)
+    expect(signedVol6(makePrism({ points: [[-1, -1], [1, -1], [1, 1], [-1, 1]], height: 5 }))).toBeGreaterThan(0)
+    expect(signedVol6(makePrism({ points: [[-1, -1], [-1, 1], [1, 1], [1, -1]], height: 5 }))).toBeGreaterThan(0)
+    expect(signedVol6(makeTube({ radius: 1, innerRadius: 0.6, height: 2 }))).toBeGreaterThan(0)
+  })
+})

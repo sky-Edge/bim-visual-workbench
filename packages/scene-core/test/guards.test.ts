@@ -63,6 +63,19 @@ describe('可见性口径统一', () => {
     const items = api.buildFrameState({ width: 800, height: 600 }).items
     expect(visibleMeshes.length).toBe(items.length)
   })
+
+  it('动画给父级分组打 visible=false 时，子网格在采样帧中同步隐藏', () => {
+    const api = createSceneApi(load())
+    const animId = api.createAnimation('分组显隐测试', 6)
+    api.setKeyframe(animId, { time: 0, targetId: oid('grp-sub'), path: 'visible', value: true, easing: 'step' })
+    api.setKeyframe(animId, { time: 3, targetId: oid('grp-sub'), path: 'visible', value: false, easing: 'step' })
+
+    const frameAt1 = api.buildFrameState({ width: 800, height: 600, time: 1, animationId: animId })
+    const frameAt4 = api.buildFrameState({ width: 800, height: 600, time: 4, animationId: animId })
+    expect(frameAt1.items.some((i) => i.objectId === 'pile-1')).toBe(true)
+    expect(frameAt4.items.some((i) => i.objectId === 'pile-1')).toBe(false)
+    expect(frameAt4.items.some((i) => i.objectId === 'girder-1')).toBe(true)
+  })
 })
 
 describe('导入几何仓库', () => {

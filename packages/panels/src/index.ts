@@ -2,14 +2,29 @@ export { AtmospherePanel } from './AtmospherePanel'
 export { MaterialPanel } from './MaterialPanel'
 export { OutlinePanel } from './OutlinePanel'
 export { InspectorPanel } from './InspectorPanel'
+export {
+  AUTO_CATEGORY_META,
+  buildAutoCategorizedTree,
+  classifySceneNode,
+  planAutoGroupLooseRootNodes,
+  type AutoCategoryGroup,
+  type AutoGroupMove,
+  type AutoSubcategoryGroup,
+  type ClassifiedNodeInfo,
+  type OutlineCategoryId,
+} from './outline-categorizer'
 export type {
   AtmospherePanelProps,
   AtmospherePatchView,
   AtmospherePresetView,
   AtmosphereView,
+  BatchTransformDeltaInput,
   CameraPatchView,
   CameraPresetView,
   CameraViewData,
+  HighlightZonePatchView,
+  HighlightZonePatternView,
+  HighlightZoneViewData,
   InspectorPanelProps,
   LightKindView,
   LightPatchView,
@@ -19,8 +34,13 @@ export type {
   MaterialView,
   NodeKind,
   OutlinePanelProps,
+  OutlineViewMode,
   Quat,
   SceneNodeView,
+  StructuralPatchView,
+  StructuralViewData,
+  TextIndicatorPatchView,
+  TextIndicatorViewData,
   TransformView,
   Vec3,
 } from './types'

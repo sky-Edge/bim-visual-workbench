@@ -20,6 +20,7 @@ import {
   SceneError,
   composeMatrix,
   createEmptyDocument,
+  deserializeGeometry,
   invalidArg,
   mat4Multiply,
   newAnimationId,
@@ -29,6 +30,7 @@ import {
   newMaterialId,
   newObjectId,
   notFound,
+  serializeGeometry,
   type Animation,
   type AnimationId,
   type Camera,
@@ -54,6 +56,7 @@ import {
   type SceneObject,
   type SceneSettings,
   type SceneStats,
+  type SerializedGeometry,
   type AutoSaveOptions,
   type CreateCameraSpec,
   type CreateLightSpec,
@@ -74,18 +77,59 @@ import { EventBus } from './events.js'
 import { assertDocument, checkDocument } from './validate.js'
 import { writeAtomic, type FileIo } from './io.js'
 
-/** 深拷贝：文档是纯数据，JSON 往返最稳，也顺手验证了可序列化性 */
+/** 快速深拷贝：纯 JSON 数据递归浅/深拷贝，语义与 JSON 往返一致但跳过序列化/解析开销 */
 function clone<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v)) as T
+  if (v === null || typeof v !== 'object') return v
+  if (Array.isArray(v)) {
+    const len = v.length
+    const out = new Array(len)
+    for (let i = 0; i < len; i++) {
+      const item = v[i]
+      out[i] = item === undefined ? null : clone(item)
+    }
+    return out as unknown as T
+  }
+  const out: Record<string, unknown> = {}
+  const src = v as Record<string, unknown>
+  for (const k in src) {
+    if (Object.prototype.hasOwnProperty.call(src, k)) {
+      const val = src[k]
+      if (val !== undefined) out[k] = clone(val)
+    }
+  }
+  return out as T
+}
+
+const listSetCache = new WeakMap<string[], Set<string>>()
+
+function getListSet(list: string[]): Set<string> | null {
+  if (list.length <= 32) return listSetCache.get(list) ?? null
+  let set = listSetCache.get(list)
+  if (!set) {
+    set = new Set(list)
+    listSetCache.set(list, set)
+  }
+  return set
 }
 
 function pushId(list: string[], id: string, index?: number): void {
-  if (list.includes(id)) return
+  const set = getListSet(list)
+  if (set) {
+    if (set.has(id)) return
+    set.add(id)
+  } else {
+    if (list.includes(id)) return
+  }
   if (index === undefined || index < 0 || index > list.length) list.push(id)
   else list.splice(index, 0, id)
 }
 
 function dropId(list: string[], id: string): void {
+  const set = listSetCache.get(list)
+  if (set) {
+    if (!set.has(id)) return
+    set.delete(id)
+  }
   const i = list.indexOf(id)
   if (i >= 0) list.splice(i, 1)
 }
@@ -152,18 +196,68 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
   let snapshot: string | null = null
   let autoTimer: ReturnType<typeof setInterval> | null = null
   /**
-   * 几何缓存：同一个对象、同一套参数只生成一次。
-   * 拖动相机时渲染端每帧都要几何，不缓存会一直重算几十万个三角形。
+   * 几何缓存：
+   * 1. componentGeoPool 按组件参数签名跨对象共享不可变 GeometryData（2 万同型桩基只算 1 次、省 95%+ 内存）
+   * 2. geoCache 按对象 id 缓存最新命中，拖动相机热路径零计算
    */
   const geoCache = new Map<string, { key: string; geo: GeometryData | null }>()
+  const componentGeoPool = new Map<string, GeometryData | null>()
+  const componentKeyCache = new WeakMap<object, string>()
 
   /** 导入几何的运行时仓库：文档只存键，几何本体在这里 */
   const importedGeos = new Map<string, GeometryData>()
 
-  /** 参数键：键排序后再拼，避免 {a,b} 和 {b,a} 被当成两组 */
+  /** 将文档内携带的 importedGeometries 恢复到运行时仓库，并剥离文档内冗余副本 */
+  const hydrateImportedGeos = (d: SceneDocument): void => {
+    importedGeos.clear()
+    if (!d.importedGeometries) return
+    for (const [key, raw] of Object.entries(d.importedGeometries)) {
+      if (raw && Array.isArray(raw.positions) && Array.isArray(raw.indices)) {
+        importedGeos.set(key, deserializeGeometry(raw))
+      }
+    }
+    delete d.importedGeometries
+  }
+
+  /** 序列化文档，并把当前被引用的导入几何一并打包落盘（无导入几何时不写该字段） */
+  const serializeDoc = (pretty: boolean): string => {
+    const used: Record<string, SerializedGeometry> = {}
+    let hasImported = false
+    for (const o of Object.values(doc.objects)) {
+      const k = o.importedGeometryKey
+      if (!k || used[k]) continue
+      const g = importedGeos.get(k)
+      if (g) {
+        used[k] = serializeGeometry(g)
+        hasImported = true
+      }
+    }
+    const payload: SceneDocument = hasImported ? { ...doc, importedGeometries: used } : doc
+    return pretty ? JSON.stringify(payload, null, 2) : JSON.stringify(payload)
+  }
+
+  // 初始文档若自带持久化导入几何，启动时直接恢复进仓库
+  hydrateImportedGeos(doc)
+
+  /** 参数键：键排序后再拼，避免 {a,b} 和 {b,a} 被当成两组；按引用缓存以加速热路径 */
   const paramKey = (c: ComponentRef): string => {
-    const ks = Object.keys(c.params).sort()
-    return `${c.kind}|${ks.map((k) => `${k}=${JSON.stringify(c.params[k])}`).join('&')}`
+    const cached = componentKeyCache.get(c)
+    if (cached !== undefined) return cached
+    const params = c.params as Record<string, unknown>
+    const ks = Object.keys(params)
+    if (ks.length > 1) ks.sort()
+    let key = c.kind
+    for (let i = 0; i < ks.length; i++) {
+      const k = ks[i]!
+      const v = params[k]
+      const vs =
+        typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean' || v === null
+          ? String(v)
+          : JSON.stringify(v)
+      key += (i === 0 ? '|' : '&') + k + '=' + vs
+    }
+    componentKeyCache.set(c, key)
+    return key
   }
 
   let io: FileIo | null = options.io ?? null
@@ -198,7 +292,35 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
    * 2 万构件重算一遍矩阵要 50ms，缓存命中后只剩算相机矩阵的几微秒。
    */
   let docRevision = 0
-  let itemsCache: { rev: number; animKey: string | null; items: RenderItem[] } | null = null
+  let itemsCache: {
+    rev: number
+    animKey: string | null
+    items: RenderItem[]
+    materialsSnap: Record<string, Material>
+  } | null = null
+  let frameDocIndex: {
+    rev: number
+    meshes: SceneObject[]
+    cameraObjs: SceneObject[]
+    lightObjs: SceneObject[]
+  } | null = null
+
+  const ensureFrameDocIndex = () => {
+    if (frameDocIndex && frameDocIndex.rev === docRevision) return frameDocIndex
+    const meshes: SceneObject[] = []
+    const cameraObjs: SceneObject[] = []
+    const lightObjs: SceneObject[] = []
+    const objs = doc.objects
+    for (const id in objs) {
+      if (!Object.prototype.hasOwnProperty.call(objs, id)) continue
+      const o = objs[id]!
+      if (o.kind === 'mesh') meshes.push(o)
+      else if (o.kind === 'camera') cameraObjs.push(o)
+      else if (o.kind === 'light') lightObjs.push(o)
+    }
+    frameDocIndex = { rev: docRevision, meshes, cameraObjs, lightObjs }
+    return frameDocIndex
+  }
 
   const markDirty = (): void => {
     dirty = true
@@ -224,6 +346,13 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
     return o
   }
 
+  /** 图层是否锁定（用于拦截对象编辑与删除） */
+  const lockedLayerOf = (o: SceneObject): LayerId | null => {
+    if (!o.layerId) return null
+    const l = doc.layers[o.layerId]
+    return l?.locked ? o.layerId : null
+  }
+
   /** 可见性：自身可见 + 所有祖先可见 + 所属图层可见 */
   const isObjectVisible = (id: string, cache = new Map<string, boolean>()): boolean => {
     const hit = cache.get(id)
@@ -245,39 +374,90 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
     return ok
   }
 
-  /** 带动画覆盖的世界矩阵：override 里有的属性优先于文档 */
-  const worldMatrixWith = (id: string, over: Map<string, SampledState> | null): Mat4 => {
-    const chain: SceneObject[] = []
-    let cur: SceneObject | undefined = doc.objects[id]
-    while (cur) {
-      chain.unshift(cur)
-      cur = cur.parentId ? doc.objects[cur.parentId] : undefined
+  /** 动画关键帧显隐覆盖：自身及祖先在当前时刻任一设为 visible=false 即隐藏（支持整机/分组显隐关键帧） */
+  const isSampledVisible = (
+    id: string,
+    sampled: Map<string, SampledState>,
+    cache: Map<string, boolean>,
+  ): boolean => {
+    const hit = cache.get(id)
+    if (hit !== undefined) return hit
+    const st = sampled.get(id)
+    if (st?.visible === false) {
+      cache.set(id, false)
+      return false
     }
-    let m: Mat4 = [...MAT4_IDENTITY] as Mat4
-    for (const o of chain) {
-      const s = over?.get(o.id)
-      m = mat4Multiply(
-        m,
-        composeMatrix(
-          s?.position ?? o.transform.position,
-          s?.rotation ?? o.transform.rotation,
-          s?.scale ?? o.transform.scale,
-        ),
-      )
+    const o = doc.objects[id]
+    const ok = o?.parentId ? isSampledVisible(o.parentId, sampled, cache) : true
+    cache.set(id, ok)
+    return ok
+  }
+
+  const isIdentityTransform = (
+    p: readonly [number, number, number],
+    r: readonly [number, number, number, number],
+    s: readonly [number, number, number],
+  ): boolean =>
+    p[0] === 0 &&
+    p[1] === 0 &&
+    p[2] === 0 &&
+    r[0] === 0 &&
+    r[1] === 0 &&
+    r[2] === 0 &&
+    r[3] === 1 &&
+    s[0] === 1 &&
+    s[1] === 1 &&
+    s[2] === 1
+
+  /** 带动画覆盖的世界矩阵：override 里有的属性优先于文档；同帧内父级矩阵记忆化复用 */
+  const worldMatrixWith = (
+    id: string,
+    over: Map<string, SampledState> | null,
+    cache?: Map<string, Mat4>,
+  ): Mat4 => {
+    if (cache) {
+      const hit = cache.get(id)
+      if (hit) return hit
     }
-    return m
+    const o = doc.objects[id]
+    if (!o) return MAT4_IDENTITY
+    const s = over?.get(o.id)
+    const pos = s?.position ?? o.transform.position
+    const rot = s?.rotation ?? o.transform.rotation
+    const scl = s?.scale ?? o.transform.scale
+    const localIdent = isIdentityTransform(pos, rot, scl)
+
+    let res: Mat4
+    if (!o.parentId) {
+      res = localIdent ? MAT4_IDENTITY : composeMatrix(pos, rot, scl)
+    } else {
+      const parentMat = worldMatrixWith(o.parentId, over, cache)
+      if (localIdent) {
+        res = parentMat
+      } else if (parentMat === MAT4_IDENTITY) {
+        res = composeMatrix(pos, rot, scl)
+      } else {
+        res = mat4Multiply(parentMat, composeMatrix(pos, rot, scl))
+      }
+    }
+    if (cache) cache.set(id, res)
+    return res
   }
 
   /**
    * 灯光按「灯光对象」收：对象隐藏、图层隐藏、父级隐藏都不发光。
    * 关键帧打了 light.intensity 时用采样值覆盖 —— 返回副本，不动 doc.lights。
    */
-  const collectLights = (sampled: Map<string, SampledState> | null): Light[] => {
-    const objs = Object.values(doc.objects).filter((o) => o.kind === 'light')
-    if (!objs.length) return Object.values(doc.lights) // 老文档没有灯光对象，退回全量
+  const collectLights = (
+    sampled: Map<string, SampledState> | null,
+    visCache: Map<string, boolean>,
+    lightObjs: SceneObject[],
+  ): Light[] => {
+    if (!lightObjs.length) return Object.values(doc.lights) // 老文档没有灯光对象，退回全量
     const out: Light[] = []
-    for (const o of objs) {
-      if (!isObjectVisible(o.id)) continue
+    for (let i = 0; i < lightObjs.length; i++) {
+      const o = lightObjs[i]!
+      if (!isObjectVisible(o.id, visCache)) continue
       const l = o.lightId ? doc.lights[o.lightId] : undefined
       if (!l) continue
       const s = sampled?.get(o.id)
@@ -290,7 +470,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
   const countTriangles = (): number => {
     let n = 0
     for (const o of Object.values(doc.objects)) {
-      if (o.kind !== 'mesh' || !o.component) continue
+      if (o.kind !== 'mesh' || (!o.component && !o.importedGeometryKey)) continue
       const g = api.getGeometry(o.id)
       if (g) n += g.indices.length / 3
     }
@@ -391,6 +571,12 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       const hit = geoCache.get(id)
       if (hit && hit.key === key) return hit.geo
 
+      if (componentGeoPool.has(key)) {
+        const pooled = componentGeoPool.get(key) ?? null
+        geoCache.set(id, { key, geo: pooled })
+        return pooled
+      }
+
       let geo: GeometryData | null = null
       try {
         geo = buildComponent(o.component.kind, o.component.params as Record<string, unknown>)
@@ -398,6 +584,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
         // 单个构件参数不合法不该让整场渲染失败；返回 null，问题清单里另报
         geo = null
       }
+      componentGeoPool.set(key, geo)
       geoCache.set(id, { key, geo })
       return geo
     },
@@ -411,37 +598,53 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
 
       // 动画归属在引擎：时间轴只给时间，插值与缓动在这里做
       const anim = opts.animationId ? doc.animations[opts.animationId] : undefined
-      const sampled = anim ? sampleAnimation(anim, time) : null
+      const sampled = anim && anim.keyframes.length > 0 ? sampleAnimation(anim, time) : null
+      const idx = ensureFrameDocIndex()
+      const visCache = new Map<string, boolean>()
 
       // 1) 可见 mesh：自身 + 祖先 + 图层，三级都满足才进列表
-      //    没有动画且文档没变时直接复用上次的 items —— 拖相机是最高频操作
+      //    没有动画且文档没变时直接复用上次的 items 与 materialsSnap —— 拖相机是最高频操作
       const animKey = opts.animationId ? `${opts.animationId}@${time}` : null
       let items: RenderItem[]
+      let materials: Record<string, Material>
       if (itemsCache && itemsCache.rev === docRevision && itemsCache.animKey === animKey) {
         items = itemsCache.items
+        materials = itemsCache.materialsSnap
       } else {
         items = []
-        for (const o of Object.values(doc.objects)) {
-          if (o.kind !== 'mesh') continue
-          if (!isObjectVisible(o.id)) continue
-          const st = sampled?.get(o.id)
-          if (st?.visible === false) continue
+        const matCache = new Map<string, Mat4>()
+        const matIds = new Set<string>()
+        const defaultMatId = doc.settings.defaultMaterialId ?? null
+        const meshes = idx.meshes
+        const visSampledCache = sampled ? new Map<string, boolean>() : null
+        for (let i = 0; i < meshes.length; i++) {
+          const o = meshes[i]!
+          if (!isObjectVisible(o.id, visCache)) continue
+          if (sampled && visSampledCache && !isSampledVisible(o.id, sampled, visSampledCache)) continue
+          const mkey = o.materialId ?? defaultMatId
+          if (mkey) matIds.add(mkey)
           items.push({
             objectId: o.id,
-            matrix: worldMatrixWith(o.id, sampled),
+            matrix: worldMatrixWith(o.id, sampled, matCache),
             geometryKey: o.id,
-            materialKey: o.materialId ?? doc.settings.defaultMaterialId ?? null,
+            materialKey: mkey,
             castShadow: true,
             receiveShadow: true,
           })
         }
-        itemsCache = { rev: docRevision, animKey, items }
+        if (defaultMatId) matIds.add(defaultMatId)
+        materials = {}
+        for (const id of matIds) {
+          const m = doc.materials[id]
+          if (m) materials[id] = clone(m)
+        }
+        itemsCache = { rev: docRevision, animKey, items, materialsSnap: materials }
       }
 
       // 2) 相机：优先指定对象，否则取第一个相机对象；朝向由 Camera 记录决定
       let camObj = opts.cameraObjectId ? doc.objects[opts.cameraObjectId] : undefined
       if (!camObj || camObj.kind !== 'camera') {
-        camObj = Object.values(doc.objects).find((o) => o.kind === 'camera')
+        camObj = idx.cameraObjs[0]
       }
       const cam = camObj?.cameraId ? doc.cameras[camObj.cameraId] : undefined
       const camSample = camObj ? sampled?.get(camObj.id) : undefined
@@ -463,16 +666,6 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       const orthoHeight = cam?.orthoHeight ?? 80
       const projection = cam?.projection ?? 'perspective'
 
-      // 3) 材质表：只带本帧用得到的
-      const matIds = new Set<string>()
-      for (const it of items) if (it.materialKey) matIds.add(it.materialKey)
-      if (doc.settings.defaultMaterialId) matIds.add(doc.settings.defaultMaterialId)
-      const materials: Record<string, Material> = {}
-      for (const id of matIds) {
-        const m = doc.materials[id]
-        if (m) materials[id] = clone(m)
-      }
-
       return {
         time,
         animationId: opts.animationId ?? null,
@@ -489,7 +682,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
           orthoHeight,
           projection,
         },
-        lights: collectLights(sampled),
+        lights: collectLights(sampled, visCache, idx.lightObjs),
         atmosphere: atmo,
         materials,
         defaultMaterialId: doc.settings.defaultMaterialId,
@@ -523,21 +716,22 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
         visible: true,
         locked: false,
         tags: spec.tags ? [...spec.tags] : [],
-        ...(spec.component ? { component: clone(spec.component) } : {}),
+        ...(spec.component ? { component: spec.component } : {}),
         ...(spec.importedGeometryKey ? { importedGeometryKey: spec.importedGeometryKey } : {}),
         ...(spec.materialId ? { materialId: spec.materialId } : {}),
         ...(spec.cameraId ? { cameraId: spec.cameraId } : {}),
         ...(spec.lightId ? { lightId: spec.lightId } : {}),
-        ...(spec.annotation ? { annotation: clone(spec.annotation) } : {}),
+        ...(spec.annotation ? { annotation: spec.annotation } : {}),
         ...(spec.layerId ? { layerId: spec.layerId } : {}),
-        ...(spec.userData ? { userData: clone(spec.userData) } : {}),
+        ...(spec.userData ? { userData: spec.userData } : {}),
       }
+      const snapshotObj = clone(obj)
 
       run(
         command(
           `创建 ${spec.name}`,
           (d) => {
-            d.objects[id] = clone(obj)
+            d.objects[id] = clone(snapshotObj)
             if (parentId) pushId(d.objects[parentId].children, id)
             else pushId(d.rootIds, id)
           },
@@ -557,6 +751,11 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
 
     updateObject(id: ObjectId, patch: ObjectPatch): void {
       const cur = requireObject(id)
+      // 图层锁定不可编辑（需先在图层侧解锁）
+      const lockedLayer = lockedLayerOf(cur)
+      if (lockedLayer) {
+        throw new SceneError('E_LOCKED', 'layer is locked', { id, layerId: lockedLayer })
+      }
       // 锁定对象不允许改；唯一例外是这次就是来解锁的
       if (cur.locked && patch.locked !== false) {
         throw new SceneError('E_LOCKED', 'object is locked', { id })
@@ -606,6 +805,8 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
 
     deleteObject(id: ObjectId): void {
       const root = requireObject(id)
+      const lockedLayer = lockedLayerOf(root)
+      if (lockedLayer) throw new SceneError('E_LOCKED', 'layer is locked', { id, layerId: lockedLayer })
       if (root.locked) throw new SceneError('E_LOCKED', 'object is locked', { id })
 
       const subtree = collectSubtree(doc, id).map((o) => ({
@@ -658,6 +859,9 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
 
     reparent(id: ObjectId, newParentId: ObjectId | null, index?: number): void {
       const obj = requireObject(id)
+      const lockedLayer = lockedLayerOf(obj)
+      if (lockedLayer) throw new SceneError('E_LOCKED', 'layer is locked', { id, layerId: lockedLayer })
+      if (obj.locked) throw new SceneError('E_LOCKED', 'object is locked', { id })
       if (newParentId && !doc.objects[newParentId]) throw notFound('object', newParentId)
       if (newParentId === id) throw new SceneError('E_PARENT_CYCLE', 'cannot parent to self', { id })
       if (newParentId && isDescendant(doc, id, newParentId)) {
@@ -767,6 +971,9 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
 
     setComponent(id: ObjectId, component: ComponentRef): void {
       const obj = requireObject(id)
+      const lockedLayer = lockedLayerOf(obj)
+      if (lockedLayer) throw new SceneError('E_LOCKED', 'layer is locked', { id, layerId: lockedLayer })
+      if (obj.locked) throw new SceneError('E_LOCKED', 'object is locked', { id })
       const before = obj.component ? clone(obj.component) : undefined
       const after = clone(component)
       run(
@@ -785,10 +992,15 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
 
     registerImportedGeometry(key: string, data: GeometryData): void {
       importedGeos.set(key, data)
+      docRevision++
+      itemsCache = null
     },
 
     releaseImportedGeometry(key: string): void {
-      importedGeos.delete(key)
+      if (importedGeos.delete(key)) {
+        docRevision++
+        itemsCache = null
+      }
     },
 
     /* ---------------- 批量 ---------------- */
@@ -1294,6 +1506,56 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       )
     },
 
+    updateAnimation(animationId: AnimationId, patch: { name?: string; duration?: number; loop?: boolean }): void {
+      const anim = doc.animations[animationId]
+      if (!anim) throw notFound('animation', animationId)
+      if (patch.duration !== undefined && !(patch.duration > 0)) {
+        throw invalidArg('duration must be positive', { duration: patch.duration })
+      }
+      const before = { name: anim.name, duration: anim.duration, loop: anim.loop }
+      const after = {
+        name: patch.name !== undefined ? patch.name.trim() || anim.name : anim.name,
+        duration: patch.duration !== undefined ? patch.duration : anim.duration,
+        loop: patch.loop !== undefined ? patch.loop : anim.loop,
+      }
+      run(
+        command(
+          `更新动画 ${after.name}`,
+          (d) => {
+            const a = d.animations[animationId]
+            if (!a) return
+            a.name = after.name
+            a.duration = after.duration
+            a.loop = after.loop
+          },
+          (d) => {
+            const a = d.animations[animationId]
+            if (!a) return
+            a.name = before.name
+            a.duration = before.duration
+            a.loop = before.loop
+          },
+        ),
+      )
+    },
+
+    deleteAnimation(animationId: AnimationId): void {
+      const anim = doc.animations[animationId]
+      if (!anim) throw notFound('animation', animationId)
+      const shot = clone(anim)
+      run(
+        command(
+          `删除动画 ${anim.name}`,
+          (d) => {
+            delete d.animations[animationId]
+          },
+          (d) => {
+            d.animations[animationId] = clone(shot)
+          },
+        ),
+      )
+    },
+
     setMarker(animationId, marker) {
       const anim = doc.animations[animationId]
       if (!anim) throw notFound('animation', animationId)
@@ -1399,7 +1661,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
 
     /* ---------------- 持久化 ---------------- */
 
-    serialize: () => JSON.stringify(doc, null, 2),
+    serialize: () => serializeDoc(true),
 
     deserialize(json: string): void {
       let parsed: unknown
@@ -1409,19 +1671,24 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
         throw new SceneError('E_SERIALIZE_INVALID', 'invalid json', { reason: (e as Error).message })
       }
       if (validateOnLoad) assertDocument(parsed)
-      doc = clone(parsed as SceneDocument)
+      const next = clone(parsed as SceneDocument)
+      hydrateImportedGeos(next)
+      doc = next
       stack.clear()
       geoCache.clear()
+      componentGeoPool.clear()
       itemsCache = null
+      frameDocIndex = null
       docRevision++
       dirty = false
       bus.emit('document:loaded', { meta: doc.meta })
+      bus.emit('document:dirty', { dirty: false })
       emitHistory()
     },
 
     async saveTo(path: string): Promise<void> {
       const fio = await ensureIo()
-      const text = JSON.stringify(doc, null, 2)
+      const text = serializeDoc(true)
       await writeAtomic(fio, path, text, verifyText)
       dirty = false
       bus.emit('document:dirty', { dirty: false })
@@ -1433,10 +1700,18 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       const err = verifyText(text)
       if (err) throw new SceneError('E_SERIALIZE_INVALID', 'file is not a valid scene', { path, reason: err })
       const parsed = JSON.parse(text) as SceneDocument
-      doc = clone(parsed)
+      const next = clone(parsed)
+      hydrateImportedGeos(next)
+      doc = next
       stack.clear()
+      geoCache.clear()
+      componentGeoPool.clear()
+      itemsCache = null
+      frameDocIndex = null
+      docRevision++
       dirty = false
       bus.emit('document:loaded', { meta: doc.meta })
+      bus.emit('document:dirty', { dirty: false })
       emitHistory()
     },
 
@@ -1448,7 +1723,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       if (autoTimer) clearInterval(autoTimer)
       autoTimer = setInterval(() => {
         if (!dirty) return
-        snapshot = JSON.stringify(doc)
+        snapshot = serializeDoc(false)
         // 有路径就落盘；落盘失败不能打断用户，下一次再试
         if (!path) return
         void (async () => {
@@ -1475,10 +1750,19 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       const text = await fio.read(p)
       const err = verifyText(text)
       if (err) return false
-      doc = JSON.parse(text) as SceneDocument
+      const next = JSON.parse(text) as SceneDocument
+      hydrateImportedGeos(next)
+      doc = next
       stack.clear()
+      geoCache.clear()
+      componentGeoPool.clear()
+      itemsCache = null
+      frameDocIndex = null
+      docRevision++
       dirty = true
       bus.emit('document:loaded', { meta: doc.meta })
+      bus.emit('document:dirty', { dirty: true })
+      emitHistory()
       return true
     },
 
@@ -1486,15 +1770,23 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       if (!snapshot) return false
       const parsed = JSON.parse(snapshot) as SceneDocument
       assertDocument(parsed)
+      hydrateImportedGeos(parsed)
       doc = parsed
       stack.clear()
+      geoCache.clear()
+      componentGeoPool.clear()
+      itemsCache = null
+      frameDocIndex = null
+      docRevision++
       dirty = true
       bus.emit('document:loaded', { meta: doc.meta })
+      bus.emit('document:dirty', { dirty: true })
+      emitHistory()
       return true
     },
 
     snapshotNow(): void {
-      snapshot = JSON.stringify(doc)
+      snapshot = serializeDoc(false)
     },
 
     /* ---------------- 事件 ---------------- */

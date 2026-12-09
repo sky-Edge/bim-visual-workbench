@@ -6,7 +6,7 @@
  */
 
 import { boundsFromPositions, type Bounds3, type GeometryData } from '@bimvz/core-types'
-import { cleanRing, signedArea, triangulate } from './triangulate.js'
+import { cleanRing, signedArea, triangulate, triangulateWithHoles } from './triangulate.js'
 import type { DrawShape, Pt } from './types.js'
 
 export interface ExtrudeOptions {
@@ -16,6 +16,12 @@ export interface ExtrudeOptions {
   baseY?: number
   /** 圆形轮廓的圆周分段，默认 20（取 4 的倍数，包围盒才等于直径） */
   circleSegments?: number
+  /**
+   * 可选局部原点（图纸 XY）。
+   * 传入时几何顶点会减去该原点且底面归零到 y=0，再由 SceneObject.transform 承载位置与横纵坡旋转，
+   * 确保对象绕自身中心倾斜、变换手柄也落在构件正中。
+   */
+  localOrigin?: Pt
 }
 
 /** 圆按正多边形近似 */
@@ -47,11 +53,21 @@ export function extrudeShape(shape: DrawShape, opts: ExtrudeOptions): GeometryDa
   if (ring.length < 3) return null
   if (Math.abs(signedArea(ring)) < 1e-8) return null
 
-  // 逆时针整理，保证侧面法线朝外
+  // 逆时针整理外环，顺时针整理内洞，保证外壁朝外、内壁朝向洞心
   const ccw = signedArea(ring) > 0 ? ring : [...ring].reverse()
-  const n = ccw.length
-  const yTop = baseY + h
-  const yBot = baseY
+  const holesCW: Pt[][] = []
+  if (shape.holes?.length) {
+    for (const rawHole of shape.holes) {
+      const hClean = cleanRing(rawHole)
+      if (hClean.length < 3 || Math.abs(signedArea(hClean)) < 1e-8) continue
+      holesCW.push(signedArea(hClean) < 0 ? hClean : [...hClean].reverse())
+    }
+  }
+
+  const yTop = opts.localOrigin ? h : baseY + h
+  const yBot = opts.localOrigin ? 0 : baseY
+  const ox = opts.localOrigin?.x ?? 0
+  const oy = opts.localOrigin?.y ?? 0
 
   const pos: number[] = []
   const nor: number[] = []
@@ -60,18 +76,29 @@ export function extrudeShape(shape: DrawShape, opts: ExtrudeOptions): GeometryDa
 
   const pushVert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number): number => {
     const i = pos.length / 3
-    pos.push(x, y, z)
+    pos.push(x - ox, y, z + oy)
     nor.push(nx, ny, nz)
     uv.push(u, v)
     return i
   }
 
+  // 顶面与底面三角化：有洞时走桥接消洞，无洞走普通耳切
+  let capRing: Pt[]
+  let tris: number[]
+  if (holesCW.length) {
+    const res = triangulateWithHoles(ccw, holesCW)
+    capRing = res.ring
+    tris = res.indices
+  } else {
+    capRing = ccw
+    tris = triangulate(ccw)
+  }
+
   // 顶面：三角化后每个三角形独立顶点（面法线朝上）
-  const tris = triangulate(ccw)
   for (let t = 0; t < tris.length; t += 3) {
-    const a = ccw[tris[t]]
-    const b = ccw[tris[t + 1]]
-    const c = ccw[tris[t + 2]]
+    const a = capRing[tris[t]]
+    const b = capRing[tris[t + 1]]
+    const c = capRing[tris[t + 2]]
     // 世界坐标：x, y, -y（图纸 y → 世界 -z）
     const ia = pushVert(a.x, yTop, -a.y, 0, 1, 0, a.x, a.y)
     const ib = pushVert(b.x, yTop, -b.y, 0, 1, 0, b.x, b.y)
@@ -82,34 +109,39 @@ export function extrudeShape(shape: DrawShape, opts: ExtrudeOptions): GeometryDa
 
   // 底面：法线朝下，绕序相反
   for (let t = 0; t < tris.length; t += 3) {
-    const a = ccw[tris[t]]
-    const b = ccw[tris[t + 1]]
-    const c = ccw[tris[t + 2]]
+    const a = capRing[tris[t]]
+    const b = capRing[tris[t + 1]]
+    const c = capRing[tris[t + 2]]
     const ia = pushVert(a.x, yBot, -a.y, 0, -1, 0, a.x, a.y)
     const ib = pushVert(b.x, yBot, -b.y, 0, -1, 0, b.x, b.y)
     const ic = pushVert(c.x, yBot, -c.y, 0, -1, 0, c.x, c.y)
     idx.push(ia, ib, ic)
   }
 
-  // 侧面：每条边一个四边形
-  for (let i = 0; i < n; i++) {
-    const a = ccw[i]
-    const b = ccw[(i + 1) % n]
-    const dx = b.x - a.x
-    const dz = -(b.y - a.y)
-    const len = Math.hypot(dx, dz)
-    if (len < 1e-9) continue
-    // 外法线：沿边方向左转 90°（在 XZ 平面上，逆时针环的外侧是右手边）
-    const nx = dz / len
-    const nz = -dx / len
-    const v = h >= 0 ? 1 : -1
-    const ia = pushVert(a.x, yBot, -a.y, nx * v, 0, nz * v, 0, 0)
-    const ib = pushVert(b.x, yBot, -b.y, nx * v, 0, nz * v, 1, 0)
-    const ic = pushVert(b.x, yTop, -b.y, nx * v, 0, nz * v, 1, 1)
-    const id = pushVert(a.x, yTop, -a.y, nx * v, 0, nz * v, 0, 1)
-    if (h >= 0) idx.push(ia, ib, ic, ia, ic, id)
-    else idx.push(ia, ic, ib, ia, id, ic)
+  // 侧面：对逆时针外环和顺时针内环套用同一条绕序规则（顺时针环自动翻出朝洞心的内壁法线）
+  const pushWalls = (loop: Pt[]): void => {
+    const m = loop.length
+    for (let i = 0; i < m; i++) {
+      const a = loop[i]
+      const b = loop[(i + 1) % m]
+      const dx = b.x - a.x
+      const dz = -(b.y - a.y)
+      const len = Math.hypot(dx, dz)
+      if (len < 1e-9) continue
+      const nx = dz / len
+      const nz = -dx / len
+      const v = h >= 0 ? 1 : -1
+      const ia = pushVert(a.x, yBot, -a.y, nx * v, 0, nz * v, 0, 0)
+      const ib = pushVert(b.x, yBot, -b.y, nx * v, 0, nz * v, 1, 0)
+      const ic = pushVert(b.x, yTop, -b.y, nx * v, 0, nz * v, 1, 1)
+      const id = pushVert(a.x, yTop, -a.y, nx * v, 0, nz * v, 0, 1)
+      if (h >= 0) idx.push(ia, ib, ic, ia, ic, id)
+      else idx.push(ia, ic, ib, ia, id, ic)
+    }
   }
+
+  pushWalls(ccw)
+  for (const hole of holesCW) pushWalls(hole)
 
   if (!pos.length) return null
 

@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./.tsbuild"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    { "path": "../core-types" },
+    { "path": "../scene-core" },
+    { "path": "../ext-host" },
+    { "path": "../plugin-dwg" }
+  ]
+}

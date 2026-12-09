@@ -81,7 +81,8 @@ export const EASING_OPTIONS: Easing[] = ['linear', 'easeIn', 'easeOut', 'easeInO
 export function pathsForTargetKind(kind: TimelineTargetKind): AnimatablePath[] {
   if (kind === 'camera') return ['camera.position', 'camera.target', 'camera.fov']
   if (kind === 'light') return ['light.intensity']
-  // 显隐轨暂不开放：A 当前布尔端点插值会把单帧 false 采样成 true，待 A 修复后再放出来
+  // A 线已修布尔端点采样；只有 mesh 对象吃 sampled.visible，分组/相机/灯光暂不暴露
+  if (kind === 'mesh') return ['transform.position', 'transform.rotation', 'transform.scale', 'visible']
   return ['transform.position', 'transform.rotation', 'transform.scale']
 }
 

@@ -1,0 +1,13 @@
+{
+  "id": "com.example.hello",
+  "name": "打招呼示例",
+  "version": "1.0.0",
+  "apiVersion": "1.0",
+  "description": "演示磁盘插件：只读场景，点命令返回统计",
+  "author": "示例作者",
+  "capabilities": ["scene:read"],
+  "entry": "index.js",
+  "contributes": {
+    "commands": [{ "id": "hello.greet", "title": "打个招呼" }]
+  }
+}

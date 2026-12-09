@@ -5,6 +5,7 @@
 
 import type { Animation } from './animation.js'
 import type { AtmosphereState, Camera, Light } from './camera.js'
+import type { SerializedGeometry } from './geometry.js'
 import type { AnimationId, CameraId, LayerId, LightId, MaterialId, ObjectId } from './ids.js'
 import type { Material } from './material.js'
 import type { SceneLayer, SceneObject } from './object.js'
@@ -77,6 +78,8 @@ export interface SceneDocument {
   lights: Record<string, Light>
   animations: Record<string, Animation>
   layers: Record<string, SceneLayer>
+  /** 随场景持久化的导入几何表（键对应 SceneObject.importedGeometryKey），内存中由 sceneApi 仓库持有 */
+  importedGeometries?: Record<string, SerializedGeometry>
 }
 
 export interface SceneStats {
