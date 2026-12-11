@@ -1,4 +1,10 @@
-import type { CameraView, ObliqueLayerRuntimeStatus, ViewportFrame, ViewportSurface } from '@bimvz/viewport'
+import type {
+  CameraView,
+  ObliqueLayerRuntimeStatus,
+  SceneExportRealityMesh,
+  ViewportFrame,
+  ViewportSurface,
+} from '@bimvz/viewport'
 import type { BackgroundMode, ImageFormat, SheetSizeId, SheetTitleInfo } from '@bimvz/render-export'
 import {
   computeSheetLayout,
@@ -62,6 +68,10 @@ export function getObliqueLayerStatuses(): ObliqueLayerRuntimeStatus[] {
   return surface ? surface.getObliqueLayerStatuses() : []
 }
 
+export function getObliqueExportMeshes(): SceneExportRealityMesh[] {
+  return surface ? surface.getObliqueExportMeshes() : []
+}
+
 export function focusObliqueLayerInViewport(layerId: string): boolean {
   return surface ? surface.focusObliqueLayer(layerId) : false
 }
@@ -82,6 +92,7 @@ export interface CaptureOptions {
   background: BackgroundMode
   format: ImageFormat
   quality: number
+  supersample?: boolean
 }
 
 /**
@@ -93,7 +104,7 @@ export async function captureImageBytes(options: CaptureOptions): Promise<ArrayB
   const w = Math.max(1, Math.round(options.width))
   const h = Math.max(1, Math.round(options.height))
   const transparent = options.background === 'transparent' || options.background === 'white'
-  const bitmap = await surface.capture({ width: w, height: h, transparent }, options.frame)
+  const bitmap = await surface.capture({ width: w, height: h, transparent, supersample: options.supersample ?? true }, options.frame)
 
   const canvas = document.createElement('canvas')
   canvas.width = w
@@ -138,7 +149,7 @@ export async function captureFramedSheetBytes(options: FramedSheetCaptureOptions
   const vpW = layout.viewport.w
   const vpH = layout.viewport.h
   const transparent = options.background === 'white' || options.background === 'transparent'
-  const bitmap = await surface.capture({ width: vpW, height: vpH, transparent }, options.frame)
+  const bitmap = await surface.capture({ width: vpW, height: vpH, transparent, supersample: true }, options.frame)
 
   const canvas = document.createElement('canvas')
   canvas.width = layout.width

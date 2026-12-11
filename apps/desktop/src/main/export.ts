@@ -181,24 +181,38 @@ export function registerExportIpc(windowProvider: () => BrowserWindow | null): v
         filePath: string
         data: Uint8Array | ArrayBuffer
         sidecar?: { fileName: string; data: Uint8Array | ArrayBuffer }
+        sidecars?: Array<{ fileName: string; data: Uint8Array | ArrayBuffer }>
       }
     ) => {
       try {
         const target = payload.filePath
-        await mkdir(dirname(target), { recursive: true })
+        const targetDir = dirname(target)
+        await mkdir(targetDir, { recursive: true })
         const mainBuf =
           payload.data instanceof Uint8Array ? Buffer.from(payload.data) : Buffer.from(payload.data)
         await writeFile(target, mainBuf)
-        let sidecarPath: string | undefined
-        if (payload.sidecar) {
-          sidecarPath = join(dirname(target), basename(payload.sidecar.fileName))
-          const sideBuf =
-            payload.sidecar.data instanceof Uint8Array
-              ? Buffer.from(payload.sidecar.data)
-              : Buffer.from(payload.sidecar.data)
-          await writeFile(sidecarPath, sideBuf)
+
+        const sidecarList =
+          payload.sidecars && payload.sidecars.length > 0
+            ? payload.sidecars
+            : payload.sidecar
+              ? [payload.sidecar]
+              : []
+        const sidecarPaths: string[] = []
+        for (const item of sidecarList) {
+          const sp = join(targetDir, basename(item.fileName))
+          const sBuf =
+            item.data instanceof Uint8Array ? Buffer.from(item.data) : Buffer.from(item.data)
+          await writeFile(sp, sBuf)
+          sidecarPaths.push(sp)
         }
-        return { ok: true, path: target, ...(sidecarPath ? { sidecarPath } : {}) }
+        const sidecarPath = sidecarPaths[0]
+        return {
+          ok: true,
+          path: target,
+          ...(sidecarPath ? { sidecarPath } : {}),
+          ...(sidecarPaths.length > 0 ? { sidecarPaths } : {}),
+        }
       } catch (e) {
         return { ok: false, error: `写入模型文件失败：${(e as Error).message}` }
       }

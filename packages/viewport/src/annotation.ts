@@ -86,3 +86,68 @@ export function clipPlaneEquation(clip: ClipPlaneSpec): { normal: Vec3; constant
   if (clip.axis === 'y') return { normal: [0, sign, 0], constant: -sign * clip.position }
   return { normal: [0, 0, sign], constant: -sign * clip.position }
 }
+
+export const DEFAULT_ANNOTATION_SIZE = 0.48
+
+export interface AdaptiveLabelScaleInput {
+  labelWorldPos: Vec3
+  cameraPos: Vec3
+  cameraForward: Vec3
+  projection: 'perspective' | 'orthographic'
+  fovDeg: number
+  orthoHeight: number
+  cameraZoom?: number
+  /** 单条标注的基础字号（默认 0.48，合法范围 0.15~3.0） */
+  baseSize?: number
+  /** 全局标注字号倍率（默认 1.0，范围 0.4~3.0） */
+  globalScale?: number
+}
+
+/** 计算标注所在深度处的视口可见世界高度（米），兼容透视与正交相机。 */
+export function computeViewHeightAtLabel(input: Omit<AdaptiveLabelScaleInput, 'baseSize' | 'globalScale'>): number {
+  const zoom = Math.max(0.01, Number.isFinite(input.cameraZoom) ? input.cameraZoom! : 1)
+  if (input.projection === 'orthographic') {
+    const h = Number.isFinite(input.orthoHeight) ? Math.max(0.1, input.orthoHeight) : 60
+    return h / zoom
+  }
+  const dx = input.labelWorldPos[0] - input.cameraPos[0]
+  const dy = input.labelWorldPos[1] - input.cameraPos[1]
+  const dz = input.labelWorldPos[2] - input.cameraPos[2]
+  const forwardDepth =
+    dx * input.cameraForward[0] + dy * input.cameraForward[1] + dz * input.cameraForward[2]
+  const euclidDist = Math.hypot(dx, dy, dz)
+  const depth = forwardDepth > 0.25 ? forwardDepth : Math.max(0.25, euclidDist)
+  const safeFov = Number.isFinite(input.fovDeg) ? Math.max(5, Math.min(140, input.fovDeg)) : 38
+  const fovRad = (safeFov * Math.PI) / 180
+  return (2 * depth * Math.tan(fovRad * 0.5)) / zoom
+}
+
+/**
+ * 计算随视角动态缩放的标注标牌世界高度（米）：
+ * 无论拉远看全线还是拉近看细部，均保持屏幕上的可读比例与用户自定义字号。
+ */
+export function computeAdaptiveLabelWorldHeight(input: AdaptiveLabelScaleInput): number {
+  const viewH = computeViewHeightAtLabel(input)
+  const baseSize = Number.isFinite(input.baseSize)
+    ? Math.max(0.15, Math.min(3.5, input.baseSize!))
+    : DEFAULT_ANNOTATION_SIZE
+  const globalScale = Number.isFinite(input.globalScale)
+    ? Math.max(0.4, Math.min(3.0, input.globalScale!))
+    : 1.0
+  const rawFraction = 0.042 * (baseSize / DEFAULT_ANNOTATION_SIZE) * globalScale
+  const fraction = Math.max(0.012, Math.min(0.28, rawFraction))
+  return Math.max(0.02, viewH * fraction)
+}
+
+/** 计算区域高亮顶部悬浮文字牌的视距自适应高度（远景保证清晰可见，近景避免遮满屏幕）。 */
+export function computeAdaptiveZoneLabelHeight(
+  viewHeightWorld: number,
+  baseScaleY: number,
+  globalScale = 1.0
+): number {
+  const safeScale = Number.isFinite(globalScale) ? Math.max(0.4, Math.min(3.0, globalScale)) : 1.0
+  const safeBase = Number.isFinite(baseScaleY) ? Math.max(0.5, baseScaleY) : 3.0
+  const minH = viewHeightWorld * 0.028 * safeScale
+  const maxH = viewHeightWorld * 0.095 * safeScale
+  return Math.max(0.05, Math.min(maxH, Math.max(minH, safeBase * safeScale)))
+}

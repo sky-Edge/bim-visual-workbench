@@ -16,11 +16,18 @@ export interface TextIndicatorPopoverProps {
   onContinueInsert?: () => void
 }
 
-const POPOVER_WIDTH = 292
-const POPOVER_HEIGHT = 256
+const POPOVER_WIDTH = 296
+const POPOVER_HEIGHT = 316
 const MARGIN_X = 14
 const MARGIN_TOP = 64
 const MARGIN_BOTTOM = 44
+
+const TEXT_SIZE_PRESETS = [
+  { label: '小', size: 0.32 },
+  { label: '标准', size: 0.48 },
+  { label: '大', size: 0.78 },
+  { label: '特大', size: 1.25 },
+] as const
 
 export default function TextIndicatorPopover({
   indicatorId,
@@ -237,6 +244,44 @@ export default function TextIndicatorPopover({
             }}
           />
           <span className="vp-zone-val">{item.lift.toFixed(1)} m</span>
+        </div>
+      </div>
+
+      <div className="vp-zone-pop-row">
+        <span className="vp-zone-pop-label">文字大小</span>
+        <div className="vp-zone-slider-wrap">
+          <input
+            className="vp-zone-slider"
+            type="range"
+            min={0.2}
+            max={3.0}
+            step={0.05}
+            value={Math.min(3.0, Math.max(0.2, item.size))}
+            onChange={(e) => {
+              updateTextIndicator(indicatorId, { size: Number(e.target.value) })
+              reload()
+            }}
+          />
+          <span className="vp-zone-val">{Math.round((item.size / 0.48) * 100)}%</span>
+        </div>
+      </div>
+
+      <div className="vp-zone-pop-row">
+        <span className="vp-zone-pop-label" />
+        <div className="vp-zone-seg is-four">
+          {TEXT_SIZE_PRESETS.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              className={`vp-zone-seg-btn${Math.abs(item.size - p.size) < 0.03 ? ' is-active' : ''}`}
+              onClick={() => {
+                updateTextIndicator(indicatorId, { size: p.size })
+                reload()
+              }}
+            >
+              {p.label}
+            </button>
+          ))}
         </div>
       </div>
 

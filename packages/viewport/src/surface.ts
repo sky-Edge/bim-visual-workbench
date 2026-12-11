@@ -921,6 +921,11 @@ export class ViewportSurface {
     return this.adapter.getObliqueLayerStatuses()
   }
 
+  /** 获取当前视口内所有可见实景三维网格（供场景模型导出合并） */
+  getObliqueExportMeshes() {
+    return this.adapter.getObliqueExportMeshes()
+  }
+
   /** 一键飞镜聚焦到指定倾斜摄影图层范围 */
   focusObliqueLayer(layerId: string): boolean {
     this.renderNow()
@@ -1521,7 +1526,7 @@ export class ViewportSurface {
     }
     this.registerGeometry(exportFrame)
     try {
-      return await this.adapter.captureFrame(exportFrame, { width: w, height: h, transparent: size.transparent })
+      return await this.adapter.captureFrame(exportFrame, { ...size, width: w, height: h })
     } finally {
       // 出图期间隐藏了选中高亮（ignoreSelection=true），fast 档无持续动画帧，结束时需主动触发一次预览刷新恢复选中态
       this.requestRender()

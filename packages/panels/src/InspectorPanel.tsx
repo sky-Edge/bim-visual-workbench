@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { colorToHex, hexToColor } from './color'
 import type {
+  AnnotationPatchView,
+  AnnotationViewData,
   BatchTransformDeltaInput,
   CameraPatchView,
   CameraViewData,
@@ -1093,23 +1095,48 @@ function TextIndicatorSection({
         <div className="bv-slider-row">
           <div className="bv-slider-head">
             <span className="bv-k">标牌字号</span>
-            <span className="bv-slider-val">{draftSize.toFixed(2)}</span>
+            <span className="bv-slider-val">
+              {Math.round((draftSize / 0.48) * 100)}% · {draftSize.toFixed(2)}
+            </span>
           </div>
           <input
             type="range"
             className="bv-range"
             min={0.2}
-            max={1.8}
+            max={3.0}
             step={0.05}
-            value={clamp(draftSize, 0.2, 1.8)}
-            onChange={(e) => setDraftSize(Number(e.target.value))}
-            onPointerUp={() => onPatch({ size: draftSize })}
-            onKeyUp={() => onPatch({ size: draftSize })}
-            onBlur={() => onPatch({ size: draftSize })}
+            value={clamp(draftSize, 0.2, 3.0)}
+            onChange={(e) => {
+              const v = Number(e.target.value)
+              setDraftSize(v)
+              onPatch({ size: v })
+            }}
           />
+          <div className="bv-toggles" style={{ marginTop: 4 }}>
+            {(
+              [
+                ['小', 0.32],
+                ['标准', 0.48],
+                ['大', 0.78],
+                ['特大', 1.25],
+              ] as const
+            ).map(([label, val]) => (
+              <button
+                key={label}
+                type="button"
+                className={`bv-toggle${Math.abs(draftSize - val) < 0.03 ? ' is-on' : ''}`}
+                onClick={() => {
+                  setDraftSize(val)
+                  onPatch({ size: val })
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       ) : (
-        <Row label="标牌字号" value={fmt(data.size)} />
+        <Row label="标牌字号" value={`${Math.round((data.size / 0.48) * 100)}% (${fmt(data.size)})`} />
       )}
 
       {onPatch && data.availableZones.length > 0 && (
@@ -1133,6 +1160,143 @@ function TextIndicatorSection({
       )}
 
       <Row label="锚点坐标" value={`${fmt(data.anchor[0])}  ${fmt(data.anchor[1])}  ${fmt(data.anchor[2])}`} />
+    </Section>
+  )
+}
+
+/** 普通标注（尺寸 / 引线 / 文字 / 剖切）参数编辑：文字内容、色彩与自适应字号 */
+function AnnotationSection({
+  data,
+  onPatch,
+}: {
+  data: AnnotationViewData
+  onPatch?: (patch: AnnotationPatchView) => void
+}): ReactElement {
+  const editable = !!onPatch
+  const normalizedColor = normalizeHex(data.color || '#ffd166')
+  const [draftText, setDraftText] = useState(data.text)
+  const [draftSize, setDraftSize] = useState(data.size)
+
+  useEffect(() => {
+    setDraftText(data.text)
+  }, [data.id, data.text])
+
+  useEffect(() => {
+    setDraftSize(data.size)
+  }, [data.id, data.size])
+
+  const commitText = (): void => {
+    if (!onPatch) return
+    const next = draftText.trim()
+    setDraftText(next)
+    if (next && next !== data.text) onPatch({ text: next })
+  }
+
+  return (
+    <Section title="标注样式与字号">
+      {onPatch ? (
+        <div className="bv-kv">
+          <span className="bv-k">标注文字</span>
+          <span className="bv-v">
+            <input
+              className="bv-input"
+              value={draftText}
+              placeholder="输入标注文字..."
+              onChange={(e) => setDraftText(e.target.value)}
+              onBlur={commitText}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+                if (e.key === 'Escape') {
+                  setDraftText(data.text)
+                  ;(e.target as HTMLInputElement).blur()
+                }
+              }}
+            />
+          </span>
+        </div>
+      ) : (
+        <Row label="标注文字" value={data.text} />
+      )}
+
+      <div className="bv-hz-color-block">
+        <div className="bv-slider-head">
+          <span className="bv-k">标注色彩</span>
+          <span className="bv-color">
+            <input
+              type="color"
+              className="bv-color-input"
+              value={normalizedColor}
+              disabled={!editable}
+              onChange={(e) => onPatch?.({ color: normalizeHex(e.target.value) })}
+            />
+            <span className="bv-color-hex">{normalizedColor.toUpperCase()}</span>
+          </span>
+        </div>
+        <div className="bv-hz-swatches" role="group" aria-label="预设标注色">
+          {TEXT_INDICATOR_COLORS.map((preset) => {
+            const active = normalizedColor === preset.hex
+            return (
+              <button
+                key={preset.hex}
+                type="button"
+                className={`bv-hz-swatch${active ? ' is-active' : ''}`}
+                style={{ background: preset.hex, color: preset.hex }}
+                disabled={!editable}
+                title={`${preset.name} (${preset.hex.toUpperCase()})`}
+                onClick={() => onPatch?.({ color: preset.hex })}
+              />
+            )
+          })}
+        </div>
+      </div>
+
+      {onPatch ? (
+        <div className="bv-slider-row">
+          <div className="bv-slider-head">
+            <span className="bv-k">文字大小</span>
+            <span className="bv-slider-val">
+              {Math.round((draftSize / 0.48) * 100)}% · {draftSize.toFixed(2)}
+            </span>
+          </div>
+          <input
+            type="range"
+            className="bv-range"
+            min={0.2}
+            max={3.0}
+            step={0.05}
+            value={clamp(draftSize, 0.2, 3.0)}
+            onChange={(e) => {
+              const v = Number(e.target.value)
+              setDraftSize(v)
+              onPatch({ size: v })
+            }}
+          />
+          <div className="bv-toggles" style={{ marginTop: 4 }}>
+            {(
+              [
+                ['小', 0.32],
+                ['标准', 0.48],
+                ['大', 0.78],
+                ['特大', 1.25],
+              ] as const
+            ).map(([label, val]) => (
+              <button
+                key={label}
+                type="button"
+                className={`bv-toggle${Math.abs(draftSize - val) < 0.03 ? ' is-on' : ''}`}
+                onClick={() => {
+                  setDraftSize(val)
+                  onPatch({ size: val })
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <Row label="文字大小" value={`${Math.round((data.size / 0.48) * 100)}% (${fmt(data.size)})`} />
+      )}
     </Section>
   )
 }
@@ -1444,6 +1608,8 @@ export function InspectorPanel({
   onSelectZone,
   textIndicator,
   onPatchTextIndicator,
+  annotation,
+  onPatchAnnotation,
 }: InspectorPanelProps): ReactElement {
   if (selectedNodes && selectedNodes.length >= 2) {
     return (
@@ -1565,8 +1731,9 @@ export function InspectorPanel({
         />
       )}
       {textIndicator && <TextIndicatorSection data={textIndicator} onPatch={onPatchTextIndicator} />}
+      {!textIndicator && annotation && <AnnotationSection data={annotation} onPatch={onPatchAnnotation} />}
 
-      {node.kind !== 'camera' && node.kind !== 'light' && !highlightZone && !textIndicator ? (
+      {node.kind !== 'camera' && node.kind !== 'light' && !highlightZone && !textIndicator && !annotation ? (
         <Section title="变换">
           {onPatchTransform ? (
             <>
@@ -1591,9 +1758,11 @@ export function InspectorPanel({
             ? '荧光高亮区域由地面轮廓点集、底面标高与光幕高度决定，支持在面板或大纲树调整子母级归属。'
             : textIndicator
               ? '三维文字指示锚定于拾取的三维表面，切换移动工具 (W) 可直接在视口拖拽锚点位置。'
-              : node.kind === 'camera'
-                ? '机位取景由 Camera 记录决定，对象 transform 只是大纲占位，不参与渲染。'
-                : '灯光照明由 Light 记录决定，对象 transform 只是大纲占位，不参与渲染。'}
+              : annotation
+                ? '标注文字会随视角远近自动缩放保持清晰，也可在此随时修改文字内容、色彩与字号。'
+                : node.kind === 'camera'
+                  ? '机位取景由 Camera 记录决定，对象 transform 只是大纲占位，不参与渲染。'
+                  : '灯光照明由 Light 记录决定，对象 transform 只是大纲占位，不参与渲染。'}
         </div>
       )}
 

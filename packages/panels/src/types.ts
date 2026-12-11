@@ -126,6 +126,9 @@ export interface InspectorPanelProps {
   /** 选中三维文字指示时传视图数据，属性面板出文字指示参数 */
   textIndicator?: TextIndicatorViewData | null
   onPatchTextIndicator?: (patch: TextIndicatorPatchView) => void
+  /** 选中普通标注（尺寸/引线/文字/剖切）时传视图数据，支持修改文字、色彩与字号 */
+  annotation?: AnnotationViewData | null
+  onPatchAnnotation?: (patch: AnnotationPatchView) => void
 }
 
 export type HighlightZonePatternView = 'auto' | 'grid' | 'hatch' | 'crosshatch' | 'dots'
@@ -182,6 +185,20 @@ export type TextIndicatorPatchView = Partial<{
   lift: number
   size: number
   parentZoneId: string | null
+}>
+
+export interface AnnotationViewData {
+  id: string
+  type: 'text' | 'dimension' | 'leader' | 'section'
+  text: string
+  color: string
+  size: number
+}
+
+export type AnnotationPatchView = Partial<{
+  text: string
+  color: string
+  size: number
 }>
 
 export interface StructuralViewData {

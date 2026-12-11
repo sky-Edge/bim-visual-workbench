@@ -3948,6 +3948,41 @@ body {
   gap: 4px;
 }
 
+.vp-zone-seg.is-four {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.vp-ann-size-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.vp-ann-size-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 248px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(11, 18, 30, 0.96);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 40;
+  --zone-accent: #ffd166;
+}
+
+.vp-ann-size-tip {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #94a3b8;
+}
+
 .vp-zone-seg-btn {
   height: 26px;
   border-radius: 7px;

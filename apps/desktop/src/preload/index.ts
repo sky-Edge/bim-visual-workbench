@@ -178,12 +178,14 @@ const api = {
   writeModelExportFile: (
     filePath: string,
     data: Uint8Array,
-    sidecar?: { fileName: string; data: Uint8Array }
+    sidecar?: { fileName: string; data: Uint8Array },
+    sidecars?: Array<{ fileName: string; data: Uint8Array }>
   ) =>
-    ipcRenderer.invoke('export:write-model', { filePath, data, sidecar }) as Promise<{
+    ipcRenderer.invoke('export:write-model', { filePath, data, sidecar, sidecars }) as Promise<{
       ok: boolean
       path?: string
       sidecarPath?: string
+      sidecarPaths?: string[]
       error?: string
     }>,
 

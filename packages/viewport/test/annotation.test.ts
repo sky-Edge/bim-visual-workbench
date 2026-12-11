@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   calloutPointForBox,
   clipPlaneEquation,
+  computeAdaptiveLabelWorldHeight,
+  computeAdaptiveZoneLabelHeight,
+  computeViewHeightAtLabel,
+  DEFAULT_ANNOTATION_SIZE,
   dimensionForBox,
   heightDimensionForBox,
   leaderForBox,
@@ -63,5 +67,95 @@ describe('C8 扩充标注与剖切方程', () => {
     const eqXFlip = clipPlaneEquation({ enabled: true, axis: 'x', position: 10, flipped: true })
     expect(eqXFlip.normal).toEqual([1, 0, 0])
     expect(eqXFlip.constant).toBe(-10)
+  })
+})
+
+describe('标注文字随视角缩放与自定义大小', () => {
+  it('透视模式下随视距线性放大缩小，屏幕占比恒定清晰', () => {
+    const nearH = computeAdaptiveLabelWorldHeight({
+      labelWorldPos: [0, 0, 0],
+      cameraPos: [0, 0, 20],
+      cameraForward: [0, 0, -1],
+      projection: 'perspective',
+      fovDeg: 40,
+      orthoHeight: 60,
+      baseSize: DEFAULT_ANNOTATION_SIZE,
+      globalScale: 1,
+    })
+    const farH = computeAdaptiveLabelWorldHeight({
+      labelWorldPos: [0, 0, 0],
+      cameraPos: [0, 0, 1000],
+      cameraForward: [0, 0, -1],
+      projection: 'perspective',
+      fovDeg: 40,
+      orthoHeight: 60,
+      baseSize: DEFAULT_ANNOTATION_SIZE,
+      globalScale: 1,
+    })
+    expect(farH / nearH).toBeCloseTo(50, 4)
+  })
+
+  it('正交模式下随 orthoHeight 与 zoom 缩放', () => {
+    const viewH1 = computeViewHeightAtLabel({
+      labelWorldPos: [10, 5, 0],
+      cameraPos: [10, 100, 0],
+      cameraForward: [0, -1, 0],
+      projection: 'orthographic',
+      fovDeg: 40,
+      orthoHeight: 200,
+      cameraZoom: 1,
+    })
+    const viewH2 = computeViewHeightAtLabel({
+      labelWorldPos: [10, 5, 0],
+      cameraPos: [10, 100, 0],
+      cameraForward: [0, -1, 0],
+      projection: 'orthographic',
+      fovDeg: 40,
+      orthoHeight: 200,
+      cameraZoom: 2,
+    })
+    expect(viewH1).toBe(200)
+    expect(viewH2).toBe(100)
+  })
+
+  it('支持单条字号与全局倍率叠加调节，并钳制极端值', () => {
+    const base = computeAdaptiveLabelWorldHeight({
+      labelWorldPos: [0, 0, 0],
+      cameraPos: [0, 0, 100],
+      cameraForward: [0, 0, -1],
+      projection: 'perspective',
+      fovDeg: 38,
+      orthoHeight: 60,
+      baseSize: 0.48,
+      globalScale: 1.0,
+    })
+    const doubled = computeAdaptiveLabelWorldHeight({
+      labelWorldPos: [0, 0, 0],
+      cameraPos: [0, 0, 100],
+      cameraForward: [0, 0, -1],
+      projection: 'perspective',
+      fovDeg: 38,
+      orthoHeight: 60,
+      baseSize: 0.96,
+      globalScale: 1.0,
+    })
+    const globalScaled = computeAdaptiveLabelWorldHeight({
+      labelWorldPos: [0, 0, 0],
+      cameraPos: [0, 0, 100],
+      cameraForward: [0, 0, -1],
+      projection: 'perspective',
+      fovDeg: 38,
+      orthoHeight: 60,
+      baseSize: 0.48,
+      globalScale: 1.5,
+    })
+    expect(doubled / base).toBeCloseTo(2, 4)
+    expect(globalScaled / base).toBeCloseTo(1.5, 4)
+  })
+
+  it('computeAdaptiveZoneLabelHeight 远景保底清晰、近景不遮屏', () => {
+    expect(computeAdaptiveZoneLabelHeight(1200, 3.5, 1)).toBeGreaterThan(25)
+    expect(computeAdaptiveZoneLabelHeight(15, 3.5, 1)).toBeLessThan(2)
+    expect(computeAdaptiveZoneLabelHeight(100, 4.0, 1)).toBeCloseTo(4.0, 4)
   })
 })

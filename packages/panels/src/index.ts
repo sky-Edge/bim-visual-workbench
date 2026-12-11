@@ -14,6 +14,8 @@ export {
   type OutlineCategoryId,
 } from './outline-categorizer'
 export type {
+  AnnotationPatchView,
+  AnnotationViewData,
   AtmospherePanelProps,
   AtmospherePatchView,
   AtmospherePresetView,

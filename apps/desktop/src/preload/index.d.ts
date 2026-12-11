@@ -80,8 +80,9 @@ export interface BimvzBridge {
   writeModelExportFile: (
     filePath: string,
     data: Uint8Array,
-    sidecar?: { fileName: string; data: Uint8Array }
-  ) => Promise<BridgeResult<{ path: string; sidecarPath?: string }>>
+    sidecar?: { fileName: string; data: Uint8Array },
+    sidecars?: Array<{ fileName: string; data: Uint8Array }>
+  ) => Promise<BridgeResult<{ path: string; sidecarPath?: string; sidecarPaths?: string[] }>>
 
   createVideoJob: (
     settings: VideoJobSettings,

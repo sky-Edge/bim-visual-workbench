@@ -89,6 +89,8 @@ import {
 } from '@bimvz/viewport'
 import {
   planAutoGroupLooseRootNodes,
+  type AnnotationPatchView,
+  type AnnotationViewData,
   type AtmospherePatchView,
   type AtmospherePresetView,
   type AtmosphereView,
@@ -317,6 +319,8 @@ let currentClip: ClipPlaneSpec = { enabled: false, axis: 'y', position: 6, flipp
 let currentSelectedIds: ReadonlySet<string> = new Set()
 /** 区域荧光高亮全局显示开关（默认开启，出图同步生效） */
 let currentHighlightZonesVisible = true
+/** 全局标注文字大小倍率（默认 1.0，预览与出图同步生效） */
+let currentAnnotationScale = 1.0
 
 /** 自动录帧（Auto-Key）与剪辑台展开状态：用于在 3D 视口拖放构件时自动打帧且绝不回弹 */
 let sceneAutoKeyframe = true
@@ -352,6 +356,14 @@ export function setSceneHighlightZonesVisible(visible: boolean): void {
 
 export function getSceneHighlightZonesVisible(): boolean {
   return currentHighlightZonesVisible
+}
+
+export function setSceneAnnotationScale(scale: number): void {
+  currentAnnotationScale = Number.isFinite(scale) ? Math.max(0.4, Math.min(3.0, scale)) : 1.0
+}
+
+export function getSceneAnnotationScale(): number {
+  return currentAnnotationScale
 }
 
 export function setActiveCamera(id: string | null): void {
@@ -1501,6 +1513,61 @@ export function textIndicatorViewOf(id: string): TextIndicatorViewData | null {
   }
 }
 
+interface StoredAnnotationOverride {
+  text?: string
+  color?: string
+  size?: number
+}
+
+function readAnnotationOverride(obj: SceneObject | null | undefined): StoredAnnotationOverride | null {
+  if (!obj?.userData || typeof obj.userData !== 'object') return null
+  const raw = obj.userData.annotationOverride as Partial<StoredAnnotationOverride> | undefined
+  if (!raw || typeof raw !== 'object') return null
+  const out: StoredAnnotationOverride = {}
+  if (typeof raw.text === 'string') out.text = raw.text
+  if (typeof raw.color === 'string' && raw.color.trim().length > 0) out.color = raw.color.trim()
+  if (typeof raw.size === 'number' && Number.isFinite(raw.size)) out.size = Math.max(0.15, Math.min(3.5, raw.size))
+  return out
+}
+
+/** 读取普通标注（尺寸 / 引线 / 文字 / 剖切）只读视图，供属性面板编辑文字与字号 */
+export function annotationViewOf(id: string): AnnotationViewData | null {
+  const obj = sceneApi.getObject(id as ObjectId)
+  if (!obj || obj.kind !== 'annotation' || !obj.annotation || obj.userData?.highlightZone || obj.userData?.textIndicator) {
+    return null
+  }
+  const ov = readAnnotationOverride(obj)
+  return {
+    id: obj.id as string,
+    type: obj.annotation.type,
+    text: ov?.text ?? obj.annotation.text ?? obj.name,
+    color: ov?.color ?? DEFAULT_TEXT_INDICATOR_COLOR,
+    size: ov?.size ?? obj.annotation.size ?? 0.48,
+  }
+}
+
+/** 更新普通标注的文字、色彩或字号（存于 userData.annotationOverride，兼容冻结 A 线契约且支持撤销） */
+export function updateAnnotation(id: string, patch: AnnotationPatchView): void {
+  const obj = sceneApi.getObject(id as ObjectId)
+  if (!obj || obj.locked || obj.kind !== 'annotation' || !obj.annotation) return
+  if (obj.userData?.highlightZone || obj.userData?.textIndicator) return
+  const cur = readAnnotationOverride(obj) ?? {}
+  const next: StoredAnnotationOverride = { ...cur }
+  if (patch.text !== undefined) next.text = patch.text
+  if (patch.color !== undefined && patch.color.trim()) next.color = patch.color.trim()
+  if (patch.size !== undefined && Number.isFinite(patch.size)) {
+    next.size = Math.max(0.15, Math.min(3.5, patch.size))
+  }
+  const nextName = (next.text ?? '').trim() || obj.name
+  sceneApi.updateObject(id as ObjectId, {
+    name: nextName,
+    userData: {
+      ...(obj.userData ?? {}),
+      annotationOverride: next,
+    },
+  })
+}
+
 /** C8 标注：收集普通标注与自由三维文字指示（跳过区域高亮，避免重复渲染文字牌） */
 export function buildAnnotationItems(selectedIds?: readonly string[]): AnnotationItem[] {
   if (!cachedAnnotationsBase || cachedAnnotationsBase.rev !== docCacheRev) {
@@ -1524,13 +1591,17 @@ export function buildAnnotationItems(selectedIds?: readonly string[]): Annotatio
           indicator: true,
         })
       } else if (o.annotation) {
+        const ov = readAnnotationOverride(o)
+        const text = ov?.text ?? o.annotation.text
+        const size = ov?.size ?? o.annotation.size
         base.push({
           objectId: o.id as string,
           type: o.annotation.type,
-          ...(o.annotation.text ? { text: o.annotation.text } : {}),
+          ...(text ? { text } : {}),
           ...(o.annotation.from ? { from: [...o.annotation.from] as Vec3 } : {}),
           ...(o.annotation.to ? { to: [...o.annotation.to] as Vec3 } : {}),
-          ...(o.annotation.size ? { size: o.annotation.size } : {}),
+          ...(size ? { size } : {}),
+          ...(ov?.color ? { color: ov.color } : {}),
           selected: false,
         })
       }
@@ -1614,6 +1685,7 @@ export function getFrame(width: number, height: number): ViewportFrame {
   return {
     ...frame,
     annotations: buildAnnotationItems(),
+    annotationScale: currentAnnotationScale,
     highlightZones: buildHighlightZoneItems(),
     cameras: buildCameraMarkers(),
     clip: { ...currentClip },
@@ -1648,6 +1720,7 @@ export function buildExportFrame(
     ...frame,
     ...(cameraOverride ? { camera: cameraOverride } : {}),
     annotations: buildAnnotationItems([]),
+    annotationScale: currentAnnotationScale,
     highlightZones: buildHighlightZoneItems([]),
     clip: { ...currentClip },
     ...(geoOrigin ? { geoOrigin } : {}),

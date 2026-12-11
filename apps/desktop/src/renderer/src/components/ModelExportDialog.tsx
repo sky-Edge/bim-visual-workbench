@@ -12,6 +12,7 @@ import {
 } from '@bimvz/viewport'
 import { useWorkbench } from '../store'
 import { executeSceneModelExport, previewSceneModelExport, type ModelExportExecution } from '../model-export'
+import { getObliqueExportMeshes } from '../viewport-bridge'
 
 function fmtNum(n: number, digits = 2): string {
   if (!Number.isFinite(n)) return '—'
@@ -51,6 +52,7 @@ export default function ModelExportDialog(): ReactElement | null {
   const [includeMtl, setIncludeMtl] = useState<boolean>(true)
   const [includeVertexColors, setIncludeVertexColors] = useState<boolean>(true)
   const [includeCamerasAndLights, setIncludeCamerasAndLights] = useState<boolean>(true)
+  const [includeReality, setIncludeReality] = useState<boolean>(true)
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -88,6 +90,7 @@ export default function ModelExportDialog(): ReactElement | null {
       includeMtl,
       includeVertexColors,
       includeCamerasAndLights,
+      includeReality,
     }),
     [
       format,
@@ -100,6 +103,7 @@ export default function ModelExportDialog(): ReactElement | null {
       includeMtl,
       includeVertexColors,
       includeCamerasAndLights,
+      includeReality,
     ]
   )
 
@@ -116,6 +120,8 @@ export default function ModelExportDialog(): ReactElement | null {
   const activeChoice =
     software.formats.find((f) => f.format === format) ?? software.formats[0]!
   const unit = unitSuffix(options.scale)
+  const loadedRealityCount = getObliqueExportMeshes().length
+  const totalExportMeshes = preview.meshCount + preview.realityMeshCount
 
   const applyChoiceDefaults = (choice: ExportSoftwareFormatChoice): void => {
     setFormat(choice.format)
@@ -140,7 +146,7 @@ export default function ModelExportDialog(): ReactElement | null {
   }
 
   const handleExport = (): void => {
-    if (busy || preview.meshCount === 0) return
+    if (busy || totalExportMeshes === 0) return
     setBusy(true)
     setError(null)
     setLastResult(null)
@@ -153,9 +159,18 @@ export default function ModelExportDialog(): ReactElement | null {
         setLastResult(res)
         setBusy(false)
         if (res.result && res.filePath) {
-          const mtlHint = res.sidecarPath ? '（含配套 .mtl 材质库）' : ''
+          const extraParts: string[] = []
+          if (res.result.stats.realityMeshCount > 0) {
+            extraParts.push(`含 ${res.result.stats.realityMeshCount} 个实景分块`)
+          }
+          if (res.sidecarPaths && res.sidecarPaths.length > 0) {
+            extraParts.push(`含 ${res.sidecarPaths.length} 个配套材质/贴图文件`)
+          } else if (res.sidecarPath) {
+            extraParts.push('含配套 .mtl 材质库')
+          }
+          const extraHint = extraParts.length > 0 ? `（${extraParts.join(' · ')}）` : ''
           notify(
-            `已为「${software.shortName}」导出 ${meta.shortLabel} 模型${mtlHint}：${res.result.stats.meshCount} 个构件 · ${res.result.stats.triangleCount.toLocaleString()} 面 (${fmtBytes(res.result.stats.byteLength)})`
+            `已为「${software.shortName}」导出 ${meta.shortLabel} 模型${extraHint}：${res.result.stats.meshCount} 个构件 · ${res.result.stats.triangleCount.toLocaleString()} 面 (${fmtBytes(res.result.stats.byteLength)})`
           )
         }
       })
@@ -190,11 +205,12 @@ export default function ModelExportDialog(): ReactElement | null {
           <div className="mdl-summary-strip">
             <div>
               <span>
-                导出规模（{preview.meshCount} 个构件 · {preview.triangleCount.toLocaleString()} 面 ·{' '}
-                {preview.materialCount} 个材质）
+                导出规模（{preview.meshCount} 个构件
+                {preview.realityMeshCount > 0 ? ` + ${preview.realityMeshCount} 个实景分块` : ''} ·{' '}
+                {preview.triangleCount.toLocaleString()} 面 · {preview.materialCount} 个材质）
               </span>
               <b>
-                {preview.meshCount > 0
+                {totalExportMeshes > 0
                   ? `${fmtNum(preview.size[0])} × ${fmtNum(preview.size[1])} × ${fmtNum(preview.size[2])} ${unit}`
                   : '无可导出构件'}
               </b>
@@ -272,6 +288,7 @@ export default function ModelExportDialog(): ReactElement | null {
                     <div className="mex-card-desc">{choice.note}</div>
                     <div className="mex-card-caps">
                       {item.supportsMaterials && <span>保留材质</span>}
+                      {item.supportsReality && <span>支持实景</span>}
                       {item.supportsHierarchy && <span>{item.id === 'dxf' ? '分图层' : '保留层级'}</span>}
                       {item.supportsCamerasLights && <span>灯光相机</span>}
                       {!item.supportsMaterials && !item.supportsHierarchy && <span>纯三角网格</span>}
@@ -330,6 +347,29 @@ export default function ModelExportDialog(): ReactElement | null {
                       ? '按构件名称自动分 CAD 图层'
                       : '保留大纲编组层级与构件命名'
                     : `${meta.shortLabel} 格式将自动合并为扁平网格列表`}
+                </span>
+              </label>
+
+              <label
+                className="tb-pop-check"
+                title={
+                  meta.supportsReality
+                    ? '将当前视口中已加载的倾斜摄影 / GeoTIFF 正射地形随模型一并导出（保留航拍贴图与压平/挖洞效果）'
+                    : `${meta.shortLabel} 格式不支持带贴图的实景三维`
+                }
+              >
+                <input
+                  type="checkbox"
+                  checked={meta.supportsReality && includeReality}
+                  onChange={(e) => setIncludeReality(e.target.checked)}
+                  disabled={busy || !meta.supportsReality}
+                />
+                <span>
+                  {meta.supportsReality
+                    ? loadedRealityCount > 0
+                      ? `同时导出实景三维（已加载 ${loadedRealityCount} 个可见分块）`
+                      : '同时导出实景三维（当前未加载实景）'
+                    : `${meta.shortLabel} 格式不支持带贴图的实景三维`}
                 </span>
               </label>
 
@@ -467,8 +507,15 @@ export default function ModelExportDialog(): ReactElement | null {
                   {lastResult.result.stats.durationMs} ms
                 </b>
                 <span title={lastResult.filePath}>主文件：{lastResult.filePath}</span>
-                {lastResult.sidecarPath && (
-                  <span title={lastResult.sidecarPath}>材质库：{lastResult.sidecarPath}</span>
+                {lastResult.sidecarPaths && lastResult.sidecarPaths.length > 0 ? (
+                  <span title={lastResult.sidecarPaths.join('\n')}>
+                    配套文件：共 {lastResult.sidecarPaths.length} 个（{lastResult.sidecarPaths[0]}
+                    {lastResult.sidecarPaths.length > 1 ? ' 等' : ''}）
+                  </span>
+                ) : (
+                  lastResult.sidecarPath && (
+                    <span title={lastResult.sidecarPath}>材质库：{lastResult.sidecarPath}</span>
+                  )
                 )}
               </div>
               <button
@@ -494,7 +541,7 @@ export default function ModelExportDialog(): ReactElement | null {
               type="button"
               className="dwg-btn is-primary"
               onClick={handleExport}
-              disabled={busy || preview.meshCount === 0}
+              disabled={busy || totalExportMeshes === 0}
             >
               {busy ? '正在生成模型…' : `导出为 ${software.shortName} (.${meta.ext.toUpperCase()})…`}
             </button>

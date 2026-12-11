@@ -54,8 +54,12 @@ export {
   leaderForBox,
   calloutPointForBox,
   clipPlaneEquation,
+  DEFAULT_ANNOTATION_SIZE,
+  computeViewHeightAtLabel,
+  computeAdaptiveLabelWorldHeight,
+  computeAdaptiveZoneLabelHeight,
 } from './annotation'
-export type { DimensionSpec, LeaderSpec } from './annotation'
+export type { DimensionSpec, LeaderSpec, AdaptiveLabelScaleInput } from './annotation'
 export { makeBoxData, makePlaneData, toBufferGeometry, composeMatrix } from './geometry'
 export {
   ProceduralTextureBank,
@@ -136,6 +140,7 @@ export {
   type SceneExportLight,
   type SceneExportObject,
   type SceneExportLayer,
+  type SceneExportRealityMesh,
   type SceneExportInput,
   type ModelExportOptions,
   type ModelExportPreview,

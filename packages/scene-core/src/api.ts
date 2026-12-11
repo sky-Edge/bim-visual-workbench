@@ -220,7 +220,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
   }
 
   /** 序列化文档，并把当前被引用的导入几何一并打包落盘（无导入几何时不写该字段） */
-  const serializeDoc = (pretty: boolean): string => {
+  const serializeDoc = (): string => {
     const used: Record<string, SerializedGeometry> = {}
     let hasImported = false
     for (const o of Object.values(doc.objects)) {
@@ -233,7 +233,10 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       }
     }
     const payload: SceneDocument = hasImported ? { ...doc, importedGeometries: used } : doc
-    return pretty ? JSON.stringify(payload, null, 2) : JSON.stringify(payload)
+    // 几何数组可能有数千万项；逐项缩进会将几百 MB 的模型膨胀到 V8 单字符串上限，
+    // 导致手动保存报 Invalid string length（同一场景的紧凑自动保存却正常）。
+    // 所有持久化入口统一使用无损紧凑 JSON，不改文件结构与数值精度。
+    return JSON.stringify(payload)
   }
 
   // 初始文档若自带持久化导入几何，启动时直接恢复进仓库
@@ -1661,7 +1664,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
 
     /* ---------------- 持久化 ---------------- */
 
-    serialize: () => serializeDoc(true),
+    serialize: () => serializeDoc(),
 
     deserialize(json: string): void {
       let parsed: unknown
@@ -1688,7 +1691,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
 
     async saveTo(path: string): Promise<void> {
       const fio = await ensureIo()
-      const text = serializeDoc(true)
+      const text = serializeDoc()
       await writeAtomic(fio, path, text, verifyText)
       dirty = false
       bus.emit('document:dirty', { dirty: false })
@@ -1723,13 +1726,14 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
       if (autoTimer) clearInterval(autoTimer)
       autoTimer = setInterval(() => {
         if (!dirty) return
-        snapshot = serializeDoc(false)
-        // 有路径就落盘；落盘失败不能打断用户，下一次再试
-        if (!path) return
+        // 序列化和落盘都可能失败；一起捕获，保留上一次可用快照，下一次再试。
         void (async () => {
           try {
+            const text = serializeDoc()
+            snapshot = text
+            if (!path) return
             const fio = await ensureIo()
-            await writeAtomic(fio, `${path}.autosave`, snapshot as string, verifyText)
+            await writeAtomic(fio, `${path}.autosave`, text, verifyText)
           } catch {
             // 静默重试：磁盘满、权限不足都走过这里
           }
@@ -1786,7 +1790,7 @@ export function createSceneApi(initial?: SceneDocument, options: SceneApiOptions
     },
 
     snapshotNow(): void {
-      snapshot = serializeDoc(false)
+      snapshot = serializeDoc()
     },
 
     /* ---------------- 事件 ---------------- */

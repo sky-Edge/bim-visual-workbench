@@ -358,6 +358,7 @@ export async function runVideoJob(options: VideoRunOptions): Promise<VideoRunRes
       background: 'scene',
       format: 'jpeg',
       quality: 0.92,
+      supersample: false,
     })
     if (options.shouldPause()) {
       await window.bimvz.pauseVideoJob(jobId)

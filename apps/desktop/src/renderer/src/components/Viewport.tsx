@@ -225,6 +225,9 @@ export default function Viewport(): ReactElement {
   const setProjection = useWorkbench((s) => s.setProjection)
   const annotationsVisible = useWorkbench((s) => s.annotationsVisible)
   const toggleAnnotations = useWorkbench((s) => s.toggleAnnotations)
+  const annotationScale = useWorkbench((s) => s.annotationScale)
+  const setAnnotationScale = useWorkbench((s) => s.setAnnotationScale)
+  const [annScaleOpen, setAnnScaleOpen] = useState(false)
   const camerasVisible = useWorkbench((s) => s.camerasVisible)
   const toggleCameras = useWorkbench((s) => s.toggleCameras)
   const clip = useWorkbench((s) => s.clip)
@@ -547,6 +550,24 @@ export default function Viewport(): ReactElement {
   useEffect(() => {
     surfaceRef.current?.setAnnotationsVisible(annotationsVisible)
   }, [annotationsVisible])
+
+  useEffect(() => {
+    surfaceRef.current?.requestRender()
+  }, [annotationScale])
+
+  useEffect(() => {
+    if (!annScaleOpen) return
+    const close = (): void => setAnnScaleOpen(false)
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setAnnScaleOpen(false)
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [annScaleOpen])
 
   useEffect(() => {
     surfaceRef.current?.setCamerasVisible(camerasVisible)
@@ -1030,6 +1051,68 @@ export default function Viewport(): ReactElement {
           >
             <span>标注</span>
           </button>
+
+          <div className="vp-ann-size-anchor" onPointerDown={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className={`vp-dock-btn${annScaleOpen || Math.abs(annotationScale - 1) > 0.02 ? ' is-active' : ''}`}
+              onClick={() => setAnnScaleOpen((v) => !v)}
+              title="调整全局标注文字大小（随视角缩放始终清晰，也可手动放大缩小）"
+            >
+              <span>字号 {Math.round(annotationScale * 100)}%</span>
+            </button>
+            {annScaleOpen && (
+              <div className="vp-ann-size-pop" role="dialog" aria-label="全局标注文字大小">
+                <div className="vp-zone-pop-head">
+                  <span className="vp-zone-pop-title">
+                    <span>标注文字大小</span>
+                    <em className="vp-zone-pop-meta">{Math.round(annotationScale * 100)}%</em>
+                  </span>
+                  <button
+                    type="button"
+                    className="vp-zone-pop-close"
+                    onClick={() => setAnnScaleOpen(false)}
+                    title="关闭"
+                    aria-label="关闭"
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="vp-zone-slider-wrap">
+                  <input
+                    className="vp-zone-slider"
+                    type="range"
+                    min={0.5}
+                    max={2.5}
+                    step={0.05}
+                    value={Math.min(2.5, Math.max(0.5, annotationScale))}
+                    onChange={(e) => setAnnotationScale(Number(e.target.value))}
+                  />
+                  <span className="vp-zone-val">{annotationScale.toFixed(2)}×</span>
+                </div>
+                <div className="vp-zone-seg is-four">
+                  {(
+                    [
+                      ['75%', 0.75],
+                      ['100%', 1.0],
+                      ['150%', 1.5],
+                      ['200%', 2.0],
+                    ] as const
+                  ).map(([label, val]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      className={`vp-zone-seg-btn${Math.abs(annotationScale - val) < 0.03 ? ' is-active' : ''}`}
+                      onClick={() => setAnnotationScale(val)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="vp-ann-size-tip">随视角远近自动缩放保持清晰，支持单条与全局自由调大小</div>
+              </div>
+            )}
+          </div>
 
           <i className="vp-dock-sep" />
 

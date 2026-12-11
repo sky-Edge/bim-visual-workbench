@@ -15,7 +15,8 @@ import {
   type GeoOriginConfig,
   type ObliqueFormat,
 } from '@bimvz/geo-oblique'
-import type { ObliqueLayerRenderItem, ObliqueLayerRuntimeStatus, Vec3 } from '../contract'
+import type { Mat4, ObliqueLayerRenderItem, ObliqueLayerRuntimeStatus, Vec3 } from '../contract'
+import type { SceneExportRealityMesh } from '../model-exporter'
 import { GeoTiffObliqueLayer } from './geotiff-layer'
 import { MeshObliqueLayer } from './mesh-layer'
 import { TilesObliqueLayer, type ObliqueLayerRuntime } from './tiles-layer'
@@ -308,6 +309,50 @@ export class ObliqueTerrainManager {
     }
 
     return bestHit
+  }
+
+  /**
+   * 收集当前所有已启用且可见的实景网格（含 3D Tiles 当前激活 LOD 瓦片、GeoTIFF 地形与 OBJ/GLB 分块），
+   * 自动跳过被 LOD 调度隐藏的祖先/子代节点，供模型导出引擎克隆并应用压平/挖洞后一起导出。
+   */
+  collectExportMeshes(): SceneExportRealityMesh[] {
+    if (this.disposed || this.entries.size === 0) return []
+    this.terrainRoot.updateMatrixWorld(true)
+    const out: SceneExportRealityMesh[] = []
+
+    for (const id of this.layerOrder) {
+      const entry = this.entries.get(id)
+      if (!entry?.runtime || entry.item.config.enabled === false || !entry.runtime.root.visible) continue
+      const cfg = entry.item.config
+
+      const visitVisible = (node: THREE.Object3D): void => {
+        if (!node.visible) return
+        if (node instanceof THREE.Mesh && node.geometry) {
+          const pos = node.geometry.getAttribute('position')
+          if (pos && pos.count >= 3) {
+            out.push({
+              name: node.name || cfg.name || cfg.id,
+              layerId: cfg.id,
+              layerName: cfg.name || cfg.id,
+              geometry: node.geometry,
+              material: node.material,
+              worldMatrix: Array.from(node.matrixWorld.elements) as Mat4,
+              zones: cfg.zones,
+              brightness: cfg.brightness,
+              contrast: cfg.contrast,
+              opacity: cfg.opacity,
+            })
+          }
+        }
+        for (const child of node.children) {
+          visitVisible(child)
+        }
+      }
+
+      visitVisible(entry.runtime.root)
+    }
+
+    return out
   }
 
   dispose(): void {

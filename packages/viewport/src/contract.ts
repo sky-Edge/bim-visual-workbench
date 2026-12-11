@@ -223,6 +223,8 @@ export interface ObliqueLayerRuntimeStatus {
  */
 export type ViewportFrame = RenderFrameState & {
   annotations?: AnnotationItem[]
+  /** 全局标注文字大小倍率（默认 1.0，范围 0.4~3.0） */
+  annotationScale?: number
   clip?: ClipPlaneSpec
   cameras?: ViewportCameraMarker[]
   highlightZones?: HighlightZoneItem[]
@@ -238,6 +240,8 @@ export interface CaptureSize {
   width: number
   height: number
   transparent?: boolean
+  /** 正式图片采用 2×2 超采样；缩略预览与视频可关闭以保证速度。 */
+  supersample?: boolean
 }
 
 /**

@@ -11,6 +11,7 @@
   "dependencies": {
     "@bimvz/core-types": "workspace:*",
     "@bimvz/geo-oblique": "workspace:*",
+    "@node-projects/acad-ts": "^3.9.0",
     "3d-tiles-renderer": "^0.4.0",
     "geotiff": "^2.1.3",
     "three": "^0.187.0"

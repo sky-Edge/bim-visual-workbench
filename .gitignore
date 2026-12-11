@@ -7,6 +7,7 @@ release/
 out/
 .vite/
 .tmp/
+tmp/
 
 # 场景工程文件：体积大，且含真实项目模型，不入库
 scenes/
@@ -17,3 +18,12 @@ scenes/
 
 # 归档包
 *.tar.gz
+
+# 本地 clone 的仓库副本（别嵌套提交）
+bim-visual-workbench/
+
+# 渲染输出
+renders/
+
+# 建模脚本输入数据：含真实项目参数（桥位、墩柱、坐标），不入公开库
+scripts/data/

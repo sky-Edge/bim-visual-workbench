@@ -77,8 +77,10 @@ import {
   syncStructuralToSamePier,
   textIndicatorViewOf,
   toggleField,
+  updateAnnotation,
   updateHighlightZone,
   updateTextIndicator,
+  annotationViewOf,
 } from './scene'
 import { COMMAND_HINTS } from './menuCommands'
 import { executeDrawingImport, pickDrawing, type DrawingImportOptions, type DrawingLayerRow, type DrawingSession } from './drawing-import'
@@ -260,6 +262,10 @@ export default function App(): ReactElement {
   )
   const selectedTextIndicator = useMemo(
     () => (selectedId ? textIndicatorViewOf(selectedId) : null),
+    [selectedId, revision]
+  )
+  const selectedAnnotation = useMemo(
+    () => (selectedId ? annotationViewOf(selectedId) : null),
     [selectedId, revision]
   )
   const cameraPresets = useMemo(() => cameraPresetViews(), [])
@@ -1622,6 +1628,12 @@ export default function App(): ReactElement {
               onPatchTextIndicator={(patch) => {
                 if (!selectedId) return
                 updateTextIndicator(selectedId, patch)
+                reload()
+              }}
+              annotation={selectedAnnotation}
+              onPatchAnnotation={(patch) => {
+                if (!selectedId) return
+                updateAnnotation(selectedId, patch)
                 reload()
               }}
             />

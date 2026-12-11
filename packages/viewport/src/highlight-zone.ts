@@ -1246,6 +1246,7 @@ function makeZoneLabelSprite(
 
     const canvasTex = new THREE.CanvasTexture(canvas)
     canvasTex.colorSpace = THREE.SRGBColorSpace
+    canvasTex.generateMipmaps = false
     canvasTex.minFilter = THREE.LinearFilter
     canvasTex.magFilter = THREE.LinearFilter
     texture = canvasTex
@@ -1261,11 +1262,14 @@ function makeZoneLabelSprite(
     transparent: true,
     depthTest: false,
     depthWrite: false,
+    toneMapped: false,
   })
   const sprite = new THREE.Sprite(mat)
   sprite.scale.set(worldScaleY * aspect, worldScaleY, 1)
   sprite.renderOrder = 999
   sprite.userData.skipAO = true
+  sprite.userData.zoneBaseScaleY = worldScaleY
+  sprite.userData.zoneAspect = aspect
   if (objectId) {
     sprite.userData.objectId = objectId
     sprite.userData.zoneLabelPickable = true

@@ -23,12 +23,14 @@ import {
 } from '@bimvz/viewport'
 import { sceneApi } from './scene'
 import { useWorkbench } from './store'
+import { getObliqueExportMeshes } from './viewport-bridge'
 
 export interface ModelExportExecution {
   ok: boolean
   canceled?: boolean
   filePath?: string
   sidecarPath?: string
+  sidecarPaths?: string[]
   result?: ExportModelResult
 }
 
@@ -127,6 +129,8 @@ export function buildSceneExportInput(): SceneExportInput {
     }
   }
 
+  const realityMeshes = getObliqueExportMeshes()
+
   return {
     sceneName: doc.meta.projectName || doc.meta.name || '未命名场景',
     objects,
@@ -138,6 +142,7 @@ export function buildSceneExportInput(): SceneExportInput {
     layers,
     selectedIds: st.selectedIds,
     ...(worldMatrices ? { worldMatrices } : {}),
+    ...(realityMeshes.length > 0 ? { realityMeshes } : {}),
     getGeometry: (objectId) => sceneApi.getGeometry(objectId as ObjectId),
   }
 }
@@ -150,7 +155,7 @@ export function previewSceneModelExport(options: ModelExportOptions): ModelExpor
 export async function executeSceneModelExport(options: ModelExportOptions): Promise<ModelExportExecution> {
   const input = buildSceneExportInput()
   const preview = computeModelExportPreview(input, options)
-  if (preview.meshCount === 0) {
+  if (preview.meshCount + preview.realityMeshCount === 0) {
     throw new Error(preview.warnings[0] ?? '当前范围内没有可导出的三维网格')
   }
 
@@ -167,10 +172,12 @@ export async function executeSceneModelExport(options: ModelExportOptions): Prom
     fileStem: pick.stem,
   })
 
+  const sidecars = result.sidecars?.map((s) => ({ fileName: s.fileName, data: s.data }))
   const writeRes = await window.bimvz.writeModelExportFile(
     pick.path,
     result.data,
-    result.sidecar ? { fileName: result.sidecar.fileName, data: result.sidecar.data } : undefined
+    result.sidecar ? { fileName: result.sidecar.fileName, data: result.sidecar.data } : undefined,
+    sidecars
   )
   if (!writeRes.ok) {
     throw new Error(writeRes.error ?? '写入导出模型文件失败')
@@ -180,6 +187,7 @@ export async function executeSceneModelExport(options: ModelExportOptions): Prom
     ok: true,
     filePath: writeRes.path,
     ...(writeRes.sidecarPath ? { sidecarPath: writeRes.sidecarPath } : {}),
+    ...(writeRes.sidecarPaths ? { sidecarPaths: writeRes.sidecarPaths } : {}),
     result,
   }
 }

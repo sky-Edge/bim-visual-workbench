@@ -16,6 +16,7 @@ import {
   sceneMeta,
   setActiveCamera,
   setSceneAnimation,
+  setSceneAnnotationScale,
   setSceneAutoKeyframe,
   setSceneClip,
   setSceneHighlightZonesVisible,
@@ -100,6 +101,8 @@ interface WorkbenchState {
   projection: 'perspective' | 'orthographic'
   /** 标注图层独立开关：关闭后预览与出图都不带标注 */
   annotationsVisible: boolean
+  /** 全局标注文字大小倍率（0.4~3.0，默认 1.0） */
+  annotationScale: number
   /** 荧光高亮区域总开关（默认开启，预览与出图同步生效） */
   highlightZonesVisible: boolean
   /** 3D 视口内摄像机机身与视锥体的显示开关（出图时始终隐藏） */
@@ -182,6 +185,7 @@ interface WorkbenchState {
   setFps: (fps: number) => void
   setProjection: (projection: 'perspective' | 'orthographic') => void
   toggleAnnotations: () => void
+  setAnnotationScale: (scale: number) => void
   toggleHighlightZones: () => void
   toggleCameras: () => void
   setZoneDrawMode: (mode: ZoneDrawMode) => void
@@ -292,6 +296,16 @@ const initialSelectedId = initialNodes.find((n) => n.componentType === 'boxGirde
 setSceneSelectedIds(initialSelectedId ? [initialSelectedId] : [])
 setSceneHighlightZonesVisible(true)
 
+const initialAnnotationScale = (() => {
+  try {
+    const v = Number(localStorage.getItem('bimvz/annotationScale'))
+    return Number.isFinite(v) && v >= 0.4 && v <= 3.0 ? v : 1.0
+  } catch {
+    return 1.0
+  }
+})()
+setSceneAnnotationScale(initialAnnotationScale)
+
 /**
  * 状态源：UI 状态 + 场景视图快照。
  * 场景本身归 sceneApi，这里只存给 React 看的只读快照。
@@ -317,6 +331,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => ({
   viewfinderVisible: false,
   projection: 'perspective',
   annotationsVisible: true,
+  annotationScale: initialAnnotationScale,
   highlightZonesVisible: true,
   camerasVisible: true,
   clip: { enabled: false, axis: 'y', position: 6, flipped: false },
@@ -501,6 +516,16 @@ export const useWorkbench = create<WorkbenchState>((set, get) => ({
   setFps: (fps) => set({ fps }),
   setProjection: (projection) => set({ projection }),
   toggleAnnotations: () => set((s) => ({ annotationsVisible: !s.annotationsVisible, revision: s.revision + 1 })),
+  setAnnotationScale: (scale) => {
+    const clamped = Math.round(Math.max(0.4, Math.min(3.0, Number.isFinite(scale) ? scale : 1.0)) * 100) / 100
+    setSceneAnnotationScale(clamped)
+    try {
+      localStorage.setItem('bimvz/annotationScale', String(clamped))
+    } catch {
+      /* ignore */
+    }
+    set((s) => ({ annotationScale: clamped, revision: s.revision + 1 }))
+  },
   toggleHighlightZones: () =>
     set((s) => {
       const next = !s.highlightZonesVisible

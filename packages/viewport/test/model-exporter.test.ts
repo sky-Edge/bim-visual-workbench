@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
+import * as THREE from 'three'
+import { DxfReader, Face3D } from '@node-projects/acad-ts'
 import { makeBoxData } from '../src/geometry'
 import { parseModelBytes, prepareModelPartsForImport } from '../src/model-loader'
 import {
@@ -307,11 +309,140 @@ describe('场景三维模型多格式导出引擎', () => {
       yUpToZUp: true,
     })
     const dxfText = new TextDecoder().decode(dxf.data)
-    expect(dxfText).toContain('SECTION')
-    expect(dxfText).toContain('LAYER')
+    expect(dxfText).toContain('AC1021')
+    expect(dxfText).toContain('$EXTMIN')
+    expect(dxfText).toContain('$EXTMAX')
+    expect(dxfText).toContain('Continuous')
+    expect(dxfText).toContain('ACAD_LAYOUT')
     expect(dxfText).toContain('1#桥墩')
     expect(dxfText).toContain('3DFACE')
     expect(dxfText).toContain('EOF')
+
+    // 使用 @node-projects/acad-ts DxfReader 原生回读校验，确保 DXF 结构与句柄表完全合法
+    const parsedCad = DxfReader.readFromStream(dxf.data, () => undefined)
+    const cadLayers = [...(parsedCad.layers ?? [])].map((l) => l.name)
+    expect(cadLayers).toContain('0')
+    expect(cadLayers).toContain('1#桥墩')
+    expect(cadLayers).toContain('箱梁')
+    const cadEntities = [...(parsedCad.entities ?? [])]
+    expect(cadEntities.length).toBe(20)
+    expect(cadEntities.every((e) => e instanceof Face3D)).toBe(true)
+    expect(parsedCad.header?.modelSpaceExtMax.z).toBeCloseTo(7.5, 4)
+  })
+
+  it('在支持实景的格式中一并导出实景网格（含压平与挖洞），在 CAD/STL 中自动跳过实景', async () => {
+    const input = buildSampleSceneInput()
+    // 构造 2x2 实景地形方格（覆盖 [-10,10] x [-10,10]）
+    const terrainGeo = new THREE.PlaneGeometry(20, 20, 2, 2)
+    terrainGeo.rotateX(-Math.PI / 2)
+    const terrainMat = new THREE.MeshStandardMaterial({ color: 0x88aa66, roughness: 0.9 })
+    const identityMat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] as const
+
+    const withReality: SceneExportInput = {
+      ...input,
+      realityMeshes: [
+        {
+          name: '航拍正射地形',
+          layerId: 'layer-dom',
+          layerName: '航拍正射图层',
+          geometry: terrainGeo,
+          material: terrainMat,
+          worldMatrix: [...identityMat4],
+          zones: [
+            {
+              id: 'z-flat',
+              name: '场地压平',
+              mode: 'flatten',
+              enabled: true,
+              targetY: 2.5,
+              featherM: 0,
+              polygonXZ: [
+                [-12, -12],
+                [12, -12],
+                [12, 12],
+                [-12, 12],
+              ],
+            },
+            {
+              id: 'z-cut',
+              name: '基坑挖洞',
+              mode: 'cutout',
+              enabled: true,
+              polygonXZ: [
+                [0, 0],
+                [12, 0],
+                [12, 12],
+                [0, 12],
+              ],
+            },
+          ],
+        },
+      ],
+    }
+
+    // GLB 应包含工程构件 + 实景网格（20 + 8 = 28 三角面，挖洞去掉第4象限2个面后实际导出更少）
+    const glbPreview = computeModelExportPreview(withReality, {
+      ...BASE_OPTS,
+      format: 'glb',
+      includeReality: true,
+    })
+    expect(glbPreview.meshCount).toBe(2)
+    expect(glbPreview.realityMeshCount).toBe(1)
+    expect(glbPreview.triangleCount).toBe(28)
+
+    const gltfRes = await exportSceneToModel(withReality, {
+      ...BASE_OPTS,
+      format: 'gltf',
+      includeReality: true,
+    })
+    expect(gltfRes.stats.realityMeshCount).toBe(1)
+    const parsedGltf = JSON.parse(new TextDecoder().decode(gltfRes.data)) as {
+      nodes: Array<{ name?: string }>
+      accessors: Array<{ min?: number[]; max?: number[] }>
+    }
+    expect(parsedGltf.nodes.some((n) => n.name === '实景三维')).toBe(true)
+    expect(parsedGltf.nodes.some((n) => n.name === '航拍正射图层')).toBe(true)
+
+    // 取消勾选 includeReality 时不应导出实景
+    const noRealityPreview = computeModelExportPreview(withReality, {
+      ...BASE_OPTS,
+      format: 'glb',
+      includeReality: false,
+    })
+    expect(noRealityPreview.realityMeshCount).toBe(0)
+    expect(noRealityPreview.triangleCount).toBe(20)
+
+    // DXF（不支持实景贴图）应自动跳过实景并给出提示
+    const dxfPreview = computeModelExportPreview(withReality, {
+      ...BASE_OPTS,
+      format: 'dxf',
+      yUpToZUp: true,
+      includeReality: true,
+    })
+    expect(dxfPreview.realityMeshCount).toBe(0)
+    expect(dxfPreview.triangleCount).toBe(20)
+    expect(dxfPreview.warnings.some((w) => w.includes('不支持带贴图的实景三维'))).toBe(true)
+
+    // 仅含实景（无工程构件）时也应允许导出 GLB
+    const realityOnly: SceneExportInput = {
+      sceneName: '仅实景',
+      objects: [],
+      rootIds: [],
+      materials: [],
+      getGeometry: () => null,
+      realityMeshes: withReality.realityMeshes,
+    }
+    const realityOnlyGlb = await exportSceneToModel(realityOnly, {
+      ...BASE_OPTS,
+      format: 'glb',
+      includeReality: true,
+    })
+    expect(realityOnlyGlb.stats.meshCount).toBe(0)
+    expect(realityOnlyGlb.stats.realityMeshCount).toBe(1)
+    expect(new TextDecoder().decode(realityOnlyGlb.data.slice(0, 4))).toBe('glTF')
+
+    terrainGeo.dispose()
+    terrainMat.dispose()
   })
 
   it('导出 Z-up 毫米 STL 后重新导入转回 Y-up 米，尺寸与高度完全一致', async () => {

@@ -27,8 +27,14 @@ import type {
   ViewportCameraMarker,
   ViewportFrame,
 } from './contract'
-import { clipPlaneEquation } from './annotation'
+import {
+  clipPlaneEquation,
+  computeAdaptiveLabelWorldHeight,
+  computeAdaptiveZoneLabelHeight,
+  computeViewHeightAtLabel,
+} from './annotation'
 import { ProceduralEnvironmentRig } from './environment'
+import { copyCaptureTile } from './capture'
 import { toBufferGeometry } from './geometry'
 import { probeWebGLHardware, type HardwareAssessment } from './hardware'
 import {
@@ -135,6 +141,7 @@ export class ThreeRenderAdapter implements RenderAdapter {
   private lastAnnItemsRef: readonly AnnotationItem[] | null = null
   private lastAnnSelKey = ''
   private lastAnnIgnoreSel = false
+  private annotationScale = 1.0
   private lastZoneItemsRef: readonly HighlightZoneItem[] | null = null
   private lastZoneSelKey = ''
   private lastZoneIgnoreSel = false
@@ -321,6 +328,10 @@ export class ThreeRenderAdapter implements RenderAdapter {
 
   getObliqueLayerStatuses(): ObliqueLayerRuntimeStatus[] {
     return this.obliqueManager.getStatuses()
+  }
+
+  getObliqueExportMeshes() {
+    return this.obliqueManager.collectExportMeshes()
   }
 
   getObliqueLayerBounds(layerId: string): { center: Vec3; radius: number } | null {
@@ -1412,8 +1423,8 @@ export class ThreeRenderAdapter implements RenderAdapter {
       }
 
       if (item.type === 'leader') {
-        // 锚点外圈光环 + 中心发光实心球
-        const ringGeo = new THREE.RingGeometry(size * 0.65, size * 1.15, 24)
+        // 锚点外圈光环 + 中心发光实心球（使用单位几何 + 每帧随视角自适应缩放）
+        const ringGeo = new THREE.RingGeometry(0.65, 1.15, 24)
         ringGeo.rotateX(-Math.PI / 2)
         const ring = new THREE.Mesh(
           ringGeo,
@@ -1427,22 +1438,28 @@ export class ThreeRenderAdapter implements RenderAdapter {
           })
         )
         ring.position.set(0, 0.04, 0)
+        ring.scale.setScalar(size)
         ring.renderOrder = 997
         ring.userData.skipAO = true
+        ring.userData.annRole = 'anchorRing'
+        ring.userData.annBaseSize = size
         group.add(ring)
 
         const dot = new THREE.Mesh(
-          new THREE.SphereGeometry(size * 0.48, 12, 12),
+          new THREE.SphereGeometry(1, 12, 12),
           new THREE.MeshBasicMaterial({
             color: selected ? 0xffffff : themeColor,
             depthTest: false,
             depthWrite: false,
           })
         )
+        dot.scale.setScalar(size * 0.48)
         dot.renderOrder = 999
         dot.userData.objectId = item.objectId
         dot.userData.annotationPickable = true
         dot.userData.skipAO = true
+        dot.userData.annRole = 'anchorDot'
+        dot.userData.annBaseSize = size
         group.add(dot)
 
         // 引线主干 + 水平肩臂
@@ -1461,17 +1478,23 @@ export class ThreeRenderAdapter implements RenderAdapter {
         )
         stemLine.renderOrder = 998
         stemLine.userData.skipAO = true
+        stemLine.userData.annRole = 'leaderStem'
         group.add(stemLine)
 
         const label = this.makeLabelSprite(item.text?.trim() || '文字指示', size, hexColor, selected, item.objectId)
-        label.position.copy(armEnd).add(new THREE.Vector3(armDir * size * 2.2, size * 1.15, 0))
+        label.center.set(armDir > 0 ? 0 : 1, 0.5)
+        label.position.copy(armEnd)
+        group.userData.annKind = 'indicator-leader'
+        group.userData.annLocalTo = [localTo.x, localTo.y, localTo.z]
+        group.userData.annArmDir = armDir
+        group.userData.annBaseSize = size
         group.add(label)
         return group
       }
 
       // 纯悬浮文字模式：底部微光锚点 + 直接悬浮铭牌
       const dot = new THREE.Mesh(
-        new THREE.SphereGeometry(size * 0.36, 10, 10),
+        new THREE.SphereGeometry(1, 10, 10),
         new THREE.MeshBasicMaterial({
           color: selected ? 0xffffff : themeColor,
           transparent: true,
@@ -1480,14 +1503,21 @@ export class ThreeRenderAdapter implements RenderAdapter {
           depthWrite: false,
         })
       )
+      dot.scale.setScalar(size * 0.36)
       dot.renderOrder = 998
       dot.userData.objectId = item.objectId
       dot.userData.annotationPickable = true
       dot.userData.skipAO = true
+      dot.userData.annRole = 'anchorDot'
+      dot.userData.annBaseSize = size
       group.add(dot)
 
       const label = this.makeLabelSprite(item.text?.trim() || '文字指示', size, hexColor, selected, item.objectId)
+      label.center.set(0.5, 0)
       label.position.copy(localTo)
+      group.userData.annKind = 'indicator-text'
+      group.userData.annLocalTo = [localTo.x, localTo.y, localTo.z]
+      group.userData.annBaseSize = size
       group.add(label)
       return group
     }
@@ -1495,6 +1525,8 @@ export class ThreeRenderAdapter implements RenderAdapter {
     if (item.type === 'text') {
       const label = this.makeLabelSprite(item.text?.trim() || '文字标注', size, hexColor, selected, item.objectId)
       label.position.copy(from)
+      group.userData.annKind = 'text'
+      group.userData.annBaseSize = size
       group.add(label)
       return group
     }
@@ -1533,9 +1565,14 @@ export class ThreeRenderAdapter implements RenderAdapter {
     group.add(tickLines)
 
     if (item.type === 'dimension') {
-      const labelPos = from.clone().add(to).multiplyScalar(0.5).addScaledVector(tickDir, size * 2.4)
+      const mid = from.clone().add(to).multiplyScalar(0.5)
+      const labelPos = mid.clone().addScaledVector(tickDir, size * 2.4)
       const label = this.makeLabelSprite(item.text?.trim() || `${length.toFixed(2)} m`, size, hexColor, selected, item.objectId)
       label.position.copy(labelPos)
+      group.userData.annKind = 'dimension'
+      group.userData.annMidpoint = [mid.x, mid.y, mid.z]
+      group.userData.annTickDir = [tickDir.x, tickDir.y, tickDir.z]
+      group.userData.annBaseSize = size
       group.add(label)
       return group
     }
@@ -1543,29 +1580,41 @@ export class ThreeRenderAdapter implements RenderAdapter {
     if (item.type === 'leader') {
       // 引线端点圆球 + 水平横臂，贴合工程图引线样式
       const dot = new THREE.Mesh(
-        new THREE.SphereGeometry(size * 0.42, 10, 10),
+        new THREE.SphereGeometry(1, 10, 10),
         new THREE.MeshBasicMaterial({ color: themeColor, depthTest: false, depthWrite: false })
       )
       dot.position.copy(from)
+      dot.scale.setScalar(size * 0.42)
       dot.renderOrder = 999
       dot.userData.objectId = item.objectId
       dot.userData.annotationPickable = true
+      dot.userData.annRole = 'anchorDot'
+      dot.userData.annBaseSize = size
       group.add(dot)
       const armEnd = to.clone().add(new THREE.Vector3(size * 3.2, 0, 0))
       const armGeo = new THREE.BufferGeometry().setFromPoints([to, armEnd])
       const armLine = new THREE.Line(armGeo, lineMaterial.clone())
       armLine.renderOrder = 998
+      armLine.userData.annRole = 'leaderArm'
       group.add(armLine)
-      const labelPos = armEnd.clone().add(new THREE.Vector3(size * 2.2, size * 1.1, 0))
       const label = this.makeLabelSprite(item.text?.trim() || '引线标注', size, hexColor, selected, item.objectId)
-      label.position.copy(labelPos)
+      label.center.set(0, 0.5)
+      label.position.copy(armEnd)
+      group.userData.annKind = 'leader'
+      group.userData.annTo = [to.x, to.y, to.z]
+      group.userData.annBaseSize = size
       group.add(label)
       return group
     }
 
     // 剖切符号：粗主线 + 两端短折线
+    const mid = from.clone().add(to).multiplyScalar(0.5)
     const sectionLabel = this.makeLabelSprite(item.text?.trim() || '剖切', size, hexColor, selected, item.objectId)
-    sectionLabel.position.copy(from.clone().add(to).multiplyScalar(0.5).addScaledVector(tickDir, size * 2.2))
+    sectionLabel.position.copy(mid.clone().addScaledVector(tickDir, size * 2.2))
+    group.userData.annKind = 'section'
+    group.userData.annMidpoint = [mid.x, mid.y, mid.z]
+    group.userData.annTickDir = [tickDir.x, tickDir.y, tickDir.z]
+    group.userData.annBaseSize = size
     group.add(sectionLabel)
     return group
   }
@@ -1577,65 +1626,266 @@ export class ThreeRenderAdapter implements RenderAdapter {
     selected = false,
     objectId?: string
   ): THREE.Sprite {
-    const canvas = document.createElement('canvas')
-    canvas.width = 680
-    canvas.height = 170
-    const ctx = canvas.getContext('2d')
-    if (ctx) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height)
-      const pad = 12
-      ctx.save()
-      ctx.shadowColor = hexColor
-      ctx.shadowBlur = selected ? 22 : 10
-      ctx.fillStyle = selected ? 'rgba(15, 29, 46, 0.94)' : 'rgba(15, 23, 34, 0.86)'
-      ctx.beginPath()
-      ctx.roundRect(pad, pad, canvas.width - pad * 2, canvas.height - pad * 2, 20)
-      ctx.fill()
-      ctx.strokeStyle = hexColor
-      ctx.lineWidth = selected ? 5 : 3
-      ctx.stroke()
-      ctx.restore()
+    const canvasH = 192
+    let canvasW = 680
+    let texture: THREE.Texture
 
-      // 左侧指示圆点
-      const dotX = pad + 32
-      const dotY = canvas.height / 2
-      ctx.fillStyle = hexColor
-      ctx.beginPath()
-      ctx.arc(dotX, dotY, 8, 0, Math.PI * 2)
-      ctx.fill()
-
-      const textLeft = dotX + 22
-      const maxTextW = canvas.width - textLeft - pad - 20
-      let fontSize = 54
-      ctx.font = `700 ${fontSize}px "Microsoft YaHei", "Segoe UI", sans-serif`
-      while (ctx.measureText(text).width > maxTextW && fontSize > 26) {
-        fontSize -= 2
-        ctx.font = `700 ${fontSize}px "Microsoft YaHei", "Segoe UI", sans-serif`
+    if (typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas')
+      const pad = 14
+      const dotX = pad + 38
+      const textLeft = dotX + 28
+      const fontFamily = '"Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif'
+      const measureCtx = canvas.getContext('2d')
+      let fontSize = 72
+      let measuredTextW = 240
+      if (measureCtx) {
+        measureCtx.font = `700 ${fontSize}px ${fontFamily}`
+        measuredTextW = measureCtx.measureText(text).width
+        while (measuredTextW > 1280 && fontSize > 44) {
+          fontSize -= 2
+          measureCtx.font = `700 ${fontSize}px ${fontFamily}`
+          measuredTextW = measureCtx.measureText(text).width
+        }
       }
-      ctx.fillStyle = '#f8fafc'
-      ctx.textAlign = 'left'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(text, textLeft, canvas.height / 2 + 1, maxTextW)
+      // 按真实文字宽度自适应画布宽高比，彻底避免长文字被横向挤压变形、短文字留大片空白
+      canvasW = Math.max(300, Math.min(1680, Math.ceil(textLeft + measuredTextW + pad + 36)))
+      canvas.width = canvasW
+      canvas.height = canvasH
+
+      const ctx = canvas.getContext('2d')
+      if (ctx) {
+        ctx.clearRect(0, 0, canvasW, canvasH)
+        ctx.save()
+        ctx.shadowColor = hexColor
+        ctx.shadowBlur = selected ? 24 : 12
+        ctx.fillStyle = selected ? 'rgba(15, 32, 54, 0.96)' : 'rgba(11, 19, 32, 0.90)'
+        ctx.beginPath()
+        ctx.roundRect(pad, pad, canvasW - pad * 2, canvasH - pad * 2, 28)
+        ctx.fill()
+        ctx.strokeStyle = hexColor
+        ctx.lineWidth = selected ? 6 : 3.5
+        ctx.stroke()
+        ctx.restore()
+
+        // 内层玻璃高光细边
+        ctx.save()
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.roundRect(pad + 4, pad + 4, canvasW - (pad + 4) * 2, canvasH - (pad + 4) * 2, 24)
+        ctx.stroke()
+        ctx.restore()
+
+        // 左侧指示荧光圆点
+        const dotY = canvasH / 2
+        ctx.save()
+        ctx.shadowColor = hexColor
+        ctx.shadowBlur = 12
+        ctx.fillStyle = hexColor
+        ctx.beginPath()
+        ctx.arc(dotX, dotY, 10, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = '#ffffff'
+        ctx.beginPath()
+        ctx.arc(dotX, dotY, 4, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+
+        const maxTextW = canvasW - textLeft - pad - 24
+        ctx.save()
+        ctx.font = `700 ${fontSize}px ${fontFamily}`
+        ctx.fillStyle = '#f8fafc'
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.72)'
+        ctx.shadowBlur = 8
+        if (measuredTextW > maxTextW) {
+          ctx.fillText(text, textLeft, canvasH / 2 + 2, maxTextW)
+        } else {
+          ctx.fillText(text, textLeft, canvasH / 2 + 2)
+        }
+        ctx.restore()
+      }
+      const canvasTex = new THREE.CanvasTexture(canvas)
+      canvasTex.colorSpace = THREE.SRGBColorSpace
+      canvasTex.generateMipmaps = false
+      canvasTex.minFilter = THREE.LinearFilter
+      canvasTex.magFilter = THREE.LinearFilter
+      texture = canvasTex
+    } else {
+      const data = new Uint8Array([255, 209, 102, 255])
+      texture = new THREE.DataTexture(data, 1, 1)
+      texture.needsUpdate = true
     }
-    const texture = new THREE.CanvasTexture(canvas)
-    texture.colorSpace = THREE.SRGBColorSpace
-    texture.minFilter = THREE.LinearFilter
-    texture.magFilter = THREE.LinearFilter
+
+    const aspect = canvasW / canvasH
     const material = new THREE.SpriteMaterial({
       map: texture,
       transparent: true,
       depthTest: false,
       depthWrite: false,
+      toneMapped: false,
     })
     const sprite = new THREE.Sprite(material)
-    sprite.scale.set(size * 9.0, size * 2.25, 1)
+    const fallbackH = size * 2.25
+    sprite.scale.set(fallbackH * aspect, fallbackH, 1)
     sprite.renderOrder = 999
     sprite.userData.skipAO = true
+    sprite.userData.annRole = 'label'
+    sprite.userData.annBaseSize = size
+    sprite.userData.annAspect = aspect
     if (objectId) {
       sprite.userData.objectId = objectId
       sprite.userData.annotationPickable = true
     }
     return sprite
+  }
+
+  /**
+   * 随相机视角缩放与移动实时更新标注文字与区域悬浮牌的世界尺度：
+   * 拉远看全线时自动放大保持清晰可读，拉近看细部时自动缩小不挡模型，并尊重用户设置的单条/全局字号。
+   */
+  private updateAnnotationScales(cam: THREE.Camera): void {
+    const hasAnnotations = this.annotationRoot.visible && this.annotations.size > 0
+    const hasZones = this.zoneRoot.visible && this.zones.size > 0
+    if (!hasAnnotations && !hasZones) return
+
+    const camForward = this._tmpV3A.set(0, 0, -1).applyQuaternion(cam.quaternion).normalize()
+    const cameraPos: Vec3 = [cam.position.x, cam.position.y, cam.position.z]
+    const cameraForward: Vec3 = [camForward.x, camForward.y, camForward.z]
+    const isOrtho = cam instanceof THREE.OrthographicCamera
+    const projection: 'perspective' | 'orthographic' = isOrtho ? 'orthographic' : 'perspective'
+    const fovDeg = cam instanceof THREE.PerspectiveCamera ? cam.fov : 38
+    const orthoHeight = isOrtho ? Math.abs(cam.top - cam.bottom) : 60
+    const cameraZoom =
+      cam instanceof THREE.PerspectiveCamera || cam instanceof THREE.OrthographicCamera ? cam.zoom : 1
+
+    if (hasAnnotations) {
+      for (const obj of this.annotations.values()) {
+        const annKind = obj.userData.annKind as string | undefined
+        const localTo = obj.userData.annLocalTo as Vec3 | undefined
+        const mid = obj.userData.annMidpoint as Vec3 | undefined
+        const toPt = obj.userData.annTo as Vec3 | undefined
+
+        const anchorPos: Vec3 =
+          annKind === 'indicator-leader' || annKind === 'indicator-text'
+            ? [
+                obj.position.x + (localTo?.[0] ?? 0),
+                obj.position.y + (localTo?.[1] ?? 0),
+                obj.position.z + (localTo?.[2] ?? 0),
+              ]
+            : annKind === 'dimension' || annKind === 'section'
+              ? mid ?? [obj.position.x, obj.position.y, obj.position.z]
+              : annKind === 'leader'
+                ? toPt ?? [obj.position.x, obj.position.y, obj.position.z]
+                : [obj.position.x, obj.position.y, obj.position.z]
+
+        let labelSprite: THREE.Sprite | null = null
+        let dotMesh: THREE.Mesh | null = null
+        let ringMesh: THREE.Mesh | null = null
+        let stemLine: THREE.Line | null = null
+        let armLine: THREE.Line | null = null
+
+        for (const child of obj.children) {
+          const role = child.userData.annRole
+          if (role === 'label' && child instanceof THREE.Sprite) labelSprite = child
+          else if (role === 'anchorDot' && child instanceof THREE.Mesh) dotMesh = child
+          else if (role === 'anchorRing' && child instanceof THREE.Mesh) ringMesh = child
+          else if (role === 'leaderStem' && child instanceof THREE.Line) stemLine = child
+          else if (role === 'leaderArm' && child instanceof THREE.Line) armLine = child
+        }
+
+        if (!labelSprite) continue
+        const baseSize =
+          typeof labelSprite.userData.annBaseSize === 'number'
+            ? labelSprite.userData.annBaseSize
+            : typeof obj.userData.annBaseSize === 'number'
+              ? obj.userData.annBaseSize
+              : 0.48
+        const aspect = typeof labelSprite.userData.annAspect === 'number' ? labelSprite.userData.annAspect : 4.0
+
+        const worldH = computeAdaptiveLabelWorldHeight({
+          labelWorldPos: anchorPos,
+          cameraPos,
+          cameraForward,
+          projection,
+          fovDeg,
+          orthoHeight,
+          cameraZoom,
+          baseSize,
+          globalScale: this.annotationScale,
+        })
+        labelSprite.scale.set(worldH * aspect, worldH, 1)
+
+        if (dotMesh) {
+          dotMesh.scale.setScalar(Math.max(0.04, worldH * 0.115))
+        }
+        if (ringMesh) {
+          ringMesh.scale.setScalar(Math.max(0.08, worldH * 0.24))
+        }
+
+        if (annKind === 'indicator-leader' && localTo) {
+          const armDir = obj.userData.annArmDir === -1 ? -1 : 1
+          const elbowY = Math.max(localTo[1], worldH * 0.65)
+          const armEndX = localTo[0] + armDir * worldH * 0.42
+          if (stemLine) {
+            const posAttr = stemLine.geometry.getAttribute('position')
+            if (posAttr instanceof THREE.BufferAttribute && posAttr.count >= 3) {
+              posAttr.setXYZ(1, localTo[0], elbowY, localTo[2])
+              posAttr.setXYZ(2, armEndX, elbowY, localTo[2])
+              posAttr.needsUpdate = true
+              stemLine.geometry.computeBoundingSphere()
+            }
+          }
+          labelSprite.position.set(armEndX, elbowY, localTo[2])
+        } else if (annKind === 'indicator-text' && localTo) {
+          labelSprite.position.set(localTo[0], Math.max(localTo[1], worldH * 0.22), localTo[2])
+        } else if ((annKind === 'dimension' || annKind === 'section') && mid) {
+          const tick = (obj.userData.annTickDir as Vec3 | undefined) ?? [0, 1, 0]
+          const offset = Math.max(baseSize * 2.2, worldH * 0.65)
+          labelSprite.position.set(
+            mid[0] + tick[0] * offset,
+            mid[1] + tick[1] * offset,
+            mid[2] + tick[2] * offset
+          )
+        } else if (annKind === 'leader' && toPt) {
+          const armEndX = toPt[0] + worldH * 0.42
+          if (armLine) {
+            const posAttr = armLine.geometry.getAttribute('position')
+            if (posAttr instanceof THREE.BufferAttribute && posAttr.count >= 2) {
+              posAttr.setXYZ(1, armEndX, toPt[1], toPt[2])
+              posAttr.needsUpdate = true
+              armLine.geometry.computeBoundingSphere()
+            }
+          }
+          labelSprite.position.set(armEndX, toPt[1], toPt[2])
+        }
+      }
+      this.annotationRoot.updateMatrixWorld(true)
+    }
+
+    if (hasZones) {
+      for (const grp of this.zones.values()) {
+        const label = grp.getObjectByName('zone-label')
+        if (!(label instanceof THREE.Sprite)) continue
+        const baseScaleY = typeof label.userData.zoneBaseScaleY === 'number' ? label.userData.zoneBaseScaleY : 3.5
+        const aspect = typeof label.userData.zoneAspect === 'number' ? label.userData.zoneAspect : 4.2
+        const labelWorldPos: Vec3 = [label.position.x, label.position.y, label.position.z]
+        const viewH = computeViewHeightAtLabel({
+          labelWorldPos,
+          cameraPos,
+          cameraForward,
+          projection,
+          fovDeg,
+          orthoHeight,
+          cameraZoom,
+        })
+        const zoneH = computeAdaptiveZoneLabelHeight(viewH, baseScaleY, this.annotationScale)
+        label.scale.set(zoneH * aspect, zoneH, 1)
+      }
+      this.zoneRoot.updateMatrixWorld(true)
+    }
   }
 
   setAnnotationsVisible(visible: boolean): void {
@@ -2484,6 +2734,10 @@ export class ThreeRenderAdapter implements RenderAdapter {
         ? 0.35
         : RENDER_QUALITY_PROFILES[this.renderQuality].materialEnhanceStrength
 
+    this.annotationScale =
+      typeof state.annotationScale === 'number' && Number.isFinite(state.annotationScale)
+        ? Math.max(0.4, Math.min(3.0, state.annotationScale))
+        : 1.0
     this.obliqueManager.sync(state.obliqueLayers, state.geoOrigin)
     this.applyCamera(state.camera)
     this.applyAtmosphere(state.atmosphere)
@@ -2500,6 +2754,7 @@ export class ThreeRenderAdapter implements RenderAdapter {
     this.applyClip(state.clip)
 
     this.scene.updateMatrixWorld(false)
+    this.updateAnnotationScales(this.activeCamera)
     this.obliqueManager.update(this.activeCamera, this.renderer)
     const bounds = this.boundsAll()
     this.sandtable.update(
@@ -2787,6 +3042,10 @@ export class ThreeRenderAdapter implements RenderAdapter {
     if (!this.renderer) throw new Error('渲染器尚未初始化：请先 attach 画布')
 
     const nowSec = performance.now() * 0.001
+    this.annotationScale =
+      typeof state.annotationScale === 'number' && Number.isFinite(state.annotationScale)
+        ? Math.max(0.4, Math.min(3.0, state.annotationScale))
+        : 1.0
     this.obliqueManager.sync(state.obliqueLayers, state.geoOrigin)
     this.applyAtmosphere(state.atmosphere)
     this.syncCompositeMaps(state)
@@ -2799,16 +3058,23 @@ export class ThreeRenderAdapter implements RenderAdapter {
     this.boundsAll()
     const w = Math.max(1, Math.round(size.width))
     const h = Math.max(1, Math.round(size.height))
-    if (!this.captureTarget || this.captureTargetWidth !== w || this.captureTargetHeight !== h) {
+    const samples = size.supersample ? 2 : 1
+    // 4K 按 7680×4320 的采样密度分块渲染，限制单块显存，不依赖驱动的 MSAA readPixels。
+    const tileLimit = Math.max(1, Math.floor(Math.min(size.supersample ? 2048 : Infinity, this.renderer.capabilities.maxTextureSize) / samples))
+    const tileWidth = Math.min(w, tileLimit)
+    const tileHeight = Math.min(h, tileLimit)
+    const targetWidth = tileWidth * samples
+    const targetHeight = tileHeight * samples
+    if (!this.captureTarget || this.captureTargetWidth !== targetWidth || this.captureTargetHeight !== targetHeight) {
       this.captureTarget?.dispose()
-      this.captureTarget = new THREE.WebGLRenderTarget(w, h, {
+      this.captureTarget = new THREE.WebGLRenderTarget(targetWidth, targetHeight, {
         // 出图走离屏目标，不能开 MSAA：多重采样帧缓冲在部分驱动上 readPixels 会卡死
         samples: 0,
         colorSpace: THREE.SRGBColorSpace,
         type: THREE.UnsignedByteType,
       })
-      this.captureTargetWidth = w
-      this.captureTargetHeight = h
+      this.captureTargetWidth = targetWidth
+      this.captureTargetHeight = targetHeight
     }
     const target = this.captureTarget
 
@@ -2855,34 +3121,41 @@ export class ThreeRenderAdapter implements RenderAdapter {
       this.scene.background = null
     }
 
-    const prevRatio = this.renderer.getPixelRatio()
-    this.renderer.setPixelRatio(1)
-    this.obliqueManager.update(cam, this.renderer, w, h)
-    this.sandtable.update(this.meshes.values(), cam, w, h, 1, nowSec, this.cachedWorldBox, objectsChanged)
-    this.renderer.setRenderTarget(target)
-    this.renderer.render(this.scene, cam)
-    const raw = new Uint8Array(w * h * 4)
-    this.renderer.readRenderTargetPixels(target, 0, 0, w, h, raw)
-    this.renderer.setRenderTarget(null)
-    this.renderer.setPixelRatio(prevRatio)
-    this.helperRoot.visible = helpersVisible
-    if (this.sky && prevSkyPos) {
-      this.sky.mesh.position.copy(prevSkyPos)
-    }
-
-    if (size.transparent) {
+    const previousTarget = this.renderer.getRenderTarget()
+    const raw = new Uint8Array(targetWidth * targetHeight * 4)
+    const flipped = new Uint8ClampedArray(w * h * 4)
+    try {
+      // LOD、标注和沙盘按完整画幅更新一次，避免各瓦片的构图或文字尺寸发生变化。
+      this.obliqueManager.update(cam, this.renderer, w * samples, h * samples)
+      this.sandtable.update(this.meshes.values(), cam, w, h, samples, nowSec, this.cachedWorldBox, objectsChanged)
+      this.updateAnnotationScales(cam)
+      for (let y = 0; y < h; y += tileHeight) {
+        for (let x = 0; x < w; x += tileWidth) {
+          const tw = Math.min(tileWidth, w - x)
+          const th = Math.min(tileHeight, h - y)
+          cam.setViewOffset(w * samples, h * samples, x * samples, y * samples, tw * samples, th * samples)
+          target.viewport.set(0, 0, tw * samples, th * samples)
+          this.renderer.setRenderTarget(target)
+          this.renderer.render(this.scene, cam)
+          this.renderer.readRenderTargetPixels(target, 0, 0, tw * samples, th * samples, raw)
+          copyCaptureTile(raw, flipped, w, x, y, tw, th, samples)
+        }
+      }
+    } finally {
+      this.renderer.setRenderTarget(previousTarget)
+      if (this.lastState) {
+        this.annotationScale =
+          typeof this.lastState.annotationScale === 'number' && Number.isFinite(this.lastState.annotationScale)
+            ? Math.max(0.4, Math.min(3.0, this.lastState.annotationScale))
+            : 1.0
+        this.updateAnnotationScales(this.activeCamera)
+      }
+      this.helperRoot.visible = helpersVisible
+      if (this.sky && prevSkyPos) this.sky.mesh.position.copy(prevSkyPos)
       if (this.sky) this.sky.mesh.visible = skyVisible
       if (this.grid) this.grid.visible = gridVisible
       if (this.groundPlane) this.groundPlane.visible = groundVisible
       this.scene.background = background
-    }
-
-    // readPixels 原点在左下，ImageData 原点在左上，逐行翻转
-    const flipped = new Uint8ClampedArray(w * h * 4)
-    const rowBytes = w * 4
-    for (let y = 0; y < h; y++) {
-      const src = (h - 1 - y) * rowBytes
-      flipped.set(raw.subarray(src, src + rowBytes), y * rowBytes)
     }
 
     const imageData = new ImageData(flipped, w, h)
